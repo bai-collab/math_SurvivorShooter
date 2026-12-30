@@ -16,7 +16,7 @@
 
 | 北社尾社區 2.5D 像素地圖（18 個據點） | 校內一畝田：插秧陣列小遊戲 |
 | --- | --- |
-| ![北社尾社區探索](assets/screenshots/v3-explore-map.jpg) | ![一畝田插秧陣列](assets/screenshots/v2-one-mu-field.jpg) |
+| ![北社尾社區探索](assets/screenshots/v3-explore-map.jpg) | ![一畝田插秧陣列](assets/screenshots/v3-one-mu-field.jpg) |
 
 <details><summary>舊版畫面（局外工坊、暫停面板等）</summary>
 
