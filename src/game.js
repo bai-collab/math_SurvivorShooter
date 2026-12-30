@@ -7,6 +7,29 @@
   const ARENA_LIMIT = 108;
   // 答案踏板的圓台半徑；踏板圓心加半徑必須都在場地內
   const ANSWER_PAD_RADIUS = 1.15;
+  const PAD_MOVE_SECONDS = 0.35; // 答錯後剩下的踏板移到新位置的動畫長度
+  const PAD_PATH_MARGIN = 0.2; // 找重排位置時，走法和別的踏板至少再多留這麼寬
+  const PAD_MAX_COVER = 0.1; // 踏板圓盤最多可被一個障礙物的圖蓋住的比例；取低一點，兩三個一起蓋也看得到
+  const BOSS_RESUME_DELAY = 1; // 頭目題答完後，頭目最快隔這麼久才出手
+  const BOSS_MAX_COVER = 0.25; // 停著的頭目最多可蓋住踏板圓盤的比例（要求是三成以內，留一點取樣誤差）
+  // 戰鬥中同一題第二次答錯會引爆、傷到玩家（時間到不算；探索地圖的題目沒有戰鬥血量，不適用）
+  const WRONG_BLAST_HP_RATIO = 0.2; // 扣最大血量的比例，不受護甲、無敵時間、難度影響
+  const WRONG_BLAST_MIN_HP = 1; // 最少留這麼多血，答錯不會直接死亡
+  const WRONG_BLAST_SECONDS = 0.9; // 先讓玩家看到爆炸和扣血，之後才出解說畫面
+  // 數字稻穀牌的間距：牌寬 2.7、高 1.8，前後距離在斜俯視畫面上只剩約 0.63 倍，所以前後要隔得比牌高還遠
+  const GRAIN_GAP_X = 2.9;
+  const GRAIN_GAP_Z = 3;
+  // 解說剛出現的這段時間不接受「繼續」，避免學生還在按答案就把解說跳掉
+  const CONTINUE_DELAY = 0.6;
+  // 減少動態時敵人受擊改用溫和換色，停久一點才看得出來
+  const SOFT_HIT_SECONDS = 0.2;
+
+  let reducedMotionQuery = null;
+  // MediaQueryList 的 matches 是即時值，遊戲中途改系統設定也讀得到
+  function prefersReducedMotion() {
+    if (!reducedMotionQuery && global.matchMedia) reducedMotionQuery = global.matchMedia('(prefers-reduced-motion: reduce)');
+    return reducedMotionQuery?.matches === true;
+  }
 
   const ENEMY_ARCHETYPES = {
     crawler: { hp: 28, speed: 3.1, radius: 0.55, halfH: 0.62, shadowScale: 0.85, damage: 8, atkCd: 0.7, xp: 10, goldChance: 0.08, runeChance: 0.025, gearChance: 0.018, cardChance: 0.05 },
@@ -34,6 +57,61 @@
     ruins: { name: '廟埕石獅王', type: 'boss_ruins', hpScale: 1.12 },
     temple: { name: '水圳巨龍', type: 'boss_temple', hpScale: 1.25 },
   };
+
+  // ── 頭目血量（用法見 getBossMaxHp）──
+  // 係數是用模擬定的（workspace/pixel-gun-survivors/boss-balance/v2）：
+  // SECONDS：起點搭配「剛開始玩、混合打法、升 17 次」改版前的血量 ÷ 新算法的火力，讓起點的打倒時間不變。
+  // KNEE：起點搭配的火力。比它弱的照火力等比例給血，新手不會變難。
+  // POWER：火力超過 KNEE 之後血量只照這個次方長，練得越強才會打得越快。取 1 時只練手槍仍會越練越慢。
+  const BOSS_HP_SECONDS = 31.3;
+  const BOSS_HP_KNEE = 325;
+  const BOSS_HP_POWER = 0.75;
+  const BOSS_HP_MIN = 1200;
+  // 裝備的固定攻擊和爆擊讓傷害變成幾倍（剛開始玩約 1.1、玩一陣子約 1.7、全滿約 3）。
+  // 超過這個倍數，頭目血量才照比例加多，避免全滿的人答一題就打倒（用 boss-balance/v3 的模擬定的）。
+  const BOSS_HP_GEAR_FREE = 2;
+  const CRIT_MULT = 1.75; // 和 fireWeapon 的爆擊倍率一致
+  // 遊戲每畫一格才檢查一次能不能開火，任何等待都會進位到整數格；這裡用 60Hz 螢幕的 1/60 秒估算
+  const FIRE_STEP = 1 / 60;
+  const fireSteps = (seconds) => Math.max(1, Math.ceil(seconds / FIRE_STEP - 1e-6));
+
+  // 一把武器連續開火一輪：打到頭目幾發（shots）、花幾格（steps）。步驟要和 updateWeapons 一致：
+  // 換彈、過熱、連發中射擊間隔不倒數；射速加成只縮短射擊間隔，不縮短換彈、過熱、連發間隔和蓄力。
+  function weaponFireCycle(weapon, globalRate) {
+    const def = weapon.def || {};
+    const eff = weapon.eff || {};
+    const rate = (Number(weapon.rateMult) || 1) * Math.max(0.3, 1 + (Number(eff.ratePct) || 0) * 0.01) * globalRate;
+    const cooldown = Number(def.cooldown) || 0.6;
+    const interval = (cd) => fireSteps(cd / rate);
+
+    // 蓄力雷射：站著等滿格才發射，射速再快也不會比蓄力時間快
+    if (def.stationaryCharge) {
+      const charge = fireSteps((def.maxCharge || 3) * (def.chargeInterval || 0.72));
+      return { shots: 1, steps: Math.max(interval(cooldown), charge) };
+    }
+
+    // 過熱：打到熱度滿為止（熱度越高間隔越短），再停火降溫
+    if (def.heatPerShot) {
+      let heat = 0;
+      let shots = 0;
+      let steps = fireSteps(def.overheatLock);
+      while (heat < 100) {
+        heat = Math.min(100, heat + def.heatPerShot);
+        shots++;
+        steps += interval(cooldown - (cooldown - (def.minCooldown || cooldown)) * (heat / 100));
+      }
+      return { shots, steps };
+    }
+
+    const burst = def.burstCount || 1;
+    // 雙持每次扣兩發彈藥，但第二發打旁邊的另一個目標，對頭目只算一發
+    const shots = burst;
+    const ammo = def.dualTarget ? 2 : burst;
+    const steps = interval(cooldown) + (burst - 1) * fireSteps(def.burstInterval || 0.075);
+    if (!def.magSize) return { shots, steps };
+    const triggers = (Number(eff.magSize) || def.magSize) / ammo;
+    return { shots: triggers * shots, steps: triggers * steps + fireSteps(def.reloadTime) };
+  }
 
   // 怪物被擊倒時的像素碎片主色（對應各怪精靈圖的主色）
   const ENEMY_SHARD_COLORS = {
@@ -284,6 +362,8 @@
       unlockedWeapons: DEFAULT_UNLOCKED_WEAPONS.slice(),
       unlockedRunes: DEFAULT_UNLOCKED_RUNES.slice(),
       showDamageNumbers: true,
+      audioVolume: 1,
+      screenShake: null, // null 代表沒改過，跟著系統的「減少動態」
       freeExplores: 1,
       communityAtlas: { collected: [], rewardsClaimed: [], title: '' },
       stageClears: [],
@@ -342,6 +422,8 @@
           unlockedWeapons: Array.isArray(parsed.unlockedWeapons) && parsed.unlockedWeapons.length ? parsed.unlockedWeapons : def.unlockedWeapons,
           unlockedRunes: Array.isArray(parsed.unlockedRunes) && parsed.unlockedRunes.length ? parsed.unlockedRunes : def.unlockedRunes,
           showDamageNumbers: parsed.showDamageNumbers !== false,
+          audioVolume: typeof parsed.audioVolume === 'number' && parsed.audioVolume >= 0 && parsed.audioVolume <= 1 ? parsed.audioVolume : 1,
+          screenShake: typeof parsed.screenShake === 'boolean' ? parsed.screenShake : null,
           freeExplores: typeof parsed.freeExplores === 'number' ? Math.max(0, parsed.freeExplores) : 1,
           communityAtlas: {
             collected: Array.isArray(savedAtlas.collected) ? [...new Set(savedAtlas.collected.filter((id) => typeof id === 'string'))] : [],
@@ -374,6 +456,49 @@
     } catch (_) {}
   }
 
+  // 從原點走向 (tx, tz)：直走、走偏 10 度再修正、八方向鍵的幾種按法
+  function padWalkPaths(tx, tz) {
+    const distance = Math.hypot(tx, tz);
+    const bearing = Math.atan2(tz, tx);
+    const lean = [-1, 1].map((side) => {
+      const a = bearing + (side * Math.PI) / 18;
+      const reach = distance * Math.cos(Math.PI / 18);
+      return [Math.cos(a) * reach, Math.sin(a) * reach];
+    });
+    const m = Math.min(Math.abs(tx), Math.abs(tz));
+    const qx = Math.sign(tx) * m, qz = Math.sign(tz) * m;
+    return [[], ...lean.map((point) => [point]), [[qx, qz]], [[tx - qx, tz - qz]], [[tx, 0]], [[0, tz]]]
+      .map((turns) => [[0, 0], ...turns, [tx, tz]]);
+  }
+
+  function pointToSegment(x, z, ax, az, bx, bz) {
+    const dx = bx - ax, dz = bz - az;
+    const length = dx * dx + dz * dz;
+    const k = length ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / length)) : 0;
+    return Math.hypot(x - ax - dx * k, z - az - dz * k);
+  }
+
+  // 走向 target 的任何走法都不會先踩到 other
+  function padPathClear(target, other, margin = PAD_PATH_MARGIN) {
+    const keep = ANSWER_PAD_RADIUS + margin;
+    return padWalkPaths(target[0], target[1]).every((path) => path.slice(1).every(([bx, bz], i) => pointToSegment(other[0], other[1], path[i][0], path[i][1], bx, bz) > keep));
+  }
+
+  // 離踏板太近的怪物會被挪到哪裡（連同推開的方向）；不用挪回傳 null
+  function pushedFromPads(enemy, pads) {
+    for (const pad of pads) {
+      const dx = enemy.x - pad.x;
+      const dz = enemy.z - pad.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 0 && d < 3) {
+        const nx = dx / d;
+        const nz = dz / d;
+        return { x: pad.x + nx * 3.2, z: pad.z + nz * 3.2, nx, nz };
+      }
+    }
+    return null;
+  }
+
   class SurvivorGame {
     constructor(renderer, audio, ui) {
       this.renderer = renderer;
@@ -385,8 +510,8 @@
       this.selectedStarter = 'pistol';
       this.selectedStarterRune = null;
       this.selectedStageId = PGS.Gear.STAGES[0].id;
-      this.shakeEnabled = true;
       this.showDamageNumbers = this.save.showDamageNumbers !== false;
+      this.audio.setVolume?.(this.save.audioVolume);
 
       this.keys = {};
       this.joyVec = { x: 0, z: 0 };
@@ -398,6 +523,10 @@
       this._bindInputs();
     }
 
+    isScreenShakeOn() {
+      return this.save?.screenShake ?? !prefersReducedMotion();
+    }
+
     _bindInputs() {
       global.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && !e.repeat && (this.stateName === 'playing' || this.stateName === 'paused') && this.mathMode !== 'paused-question' && this.mathMode !== 'feedback') {
@@ -407,6 +536,12 @@
         }
         const k = e.key.toLowerCase();
         this.keys[k] = true;
+        if (this.stateName === 'playing' && this.mathMode === 'feedback' && (k === 'enter' || k === ' ')) {
+          // 擋掉瀏覽器對目前焦點按鈕的預設點擊；長按的重複事件不算「繼續」
+          e.preventDefault();
+          if (!e.repeat) this.continueAfterExplanation();
+          return;
+        }
         if (!e.repeat && this.stateName === 'playing' && this.mathMode === 'paused-question' && /^[1-4]$/.test(k)) {
           e.preventDefault();
           this.answerMathChoice(Number(k) - 1);
@@ -442,20 +577,37 @@
       return BOSS_DEFS[this.getStage().id] || BOSS_DEFS.meadow;
     }
 
+    // 目前全部武器「理論上」每秒打得出的傷害，換彈、過熱、連發間隔、蓄力的停火時間已扣掉。
+    // 不算升級多出的彈丸、持續傷害、爆炸和彈跳。withGear 為真時，加算裝備的固定攻擊和爆擊。
+    getBossFirepower(withGear = false) {
+      const flatAtk = withGear ? Number(this.player?.flatAtk) || 0 : 0;
+      const critRate = withGear ? (Number(this.player?.critChance) || 0) * 0.01 : 0;
+      const globalRate = Number(this.player?.globalRateMult) || 1;
+      const perSecond = (this.weapons || []).reduce((sum, weapon) => {
+        const def = weapon.def || {};
+        // 水槍和蓄力雷射不會爆擊
+        const crit = def.waterCannon || def.stationaryCharge ? 1 : 1 + critRate * (CRIT_MULT - 1);
+        const damage = ((Number(weapon.eff?.damage ?? def.damage) || 1) + flatAtk) * crit;
+        const pellets = Math.max(1, Number(def.pellets) || 1);
+        // 蓄力雷射滿格那一發有倍率
+        const charge = def.stationaryCharge ? Number(weapon.eff?.chargeDamageMult ?? def.chargeDamageMult) || 1 : 1;
+        const { shots, steps } = weaponFireCycle(weapon, globalRate);
+        return sum + damage * pellets * charge * (Number(weapon.damageMult) || 1) * shots / (steps * FIRE_STEP);
+      }, 0);
+      return perSecond * (Number(this.player?.globalDamageMult) || 1);
+    }
+
+    // 裝備夠強時頭目多出的血量倍數；沒有武器或裝備普通時是 1
+    getBossGearScale() {
+      const bare = this.getBossFirepower();
+      return bare > 0 ? Math.max(1, this.getBossFirepower(true) / bare / BOSS_HP_GEAR_FREE) : 1;
+    }
+
     getBossMaxHp() {
       const stageScale = this.getBossDefinition().hpScale;
-      const weaponDps = (this.weapons || []).reduce((sum, weapon) => {
-        const def = weapon.def || {};
-        const damage = Number(weapon.eff?.damage ?? def.damage) || 1;
-        const pellets = Math.max(1, Number(def.pellets) || 1);
-        const cooldown = Math.max(0.12, Number(def.cooldown || def.chargeInterval) || 0.6);
-        return sum + damage * pellets * (Number(weapon.damageMult) || 1) * (Number(weapon.rateMult) || 1) / cooldown;
-      }, 0);
-      const playerScale = (Number(this.player?.globalDamageMult) || 1) * (Number(this.player?.globalRateMult) || 1);
-      // 以目前武器約 1.8 個 12 秒破盾窗口的「理論」輸出作為血量基準，並保留最低挑戰值。
-      // 實機子彈常被小怪擋掉（實測只打到理論值三到五成），原本 2.5 個窗口、最低 1800 會拖到 5 次以上破盾；
-      // 調整後實際約 3 次破盾可擊倒。
-      return Math.max(1200, Math.round(weaponDps * playerScale * 12 * 1.8 * stageScale));
+      const fire = this.getBossFirepower();
+      const counted = fire <= BOSS_HP_KNEE ? fire : BOSS_HP_KNEE * Math.pow(fire / BOSS_HP_KNEE, BOSS_HP_POWER);
+      return Math.max(BOSS_HP_MIN, Math.round(BOSS_HP_SECONDS * counted * stageScale * this.getBossGearScale()));
     }
 
     getComboBonusForStreak(streak) {
@@ -550,7 +702,7 @@
     getMathInputState() {
       if (this.mathMode === 'paused-question') return 'math-question';
       if (this.mathMode === 'reward') return 'math-reward';
-      if (this.mathMode === 'feedback' && this.mathCurrent?.paused) return 'math-feedback';
+      if (this.mathMode === 'feedback') return 'math-feedback';
       return this.stateName;
     }
 
@@ -594,13 +746,14 @@
       const band = this.save.mathSettings?.band || 'middle';
       const selectedTopic = PGS.MathQuest.pickTopic(band, this.save.mathStats, Math.random);
       const question = PGS.MathQuest.makeQuestion(band, Math.random, selectedTopic);
+      this.padMove = null;
       const halfViewWidth = this.renderer?.camera?.right || 20;
       const atTightCorner = halfViewWidth < 8 && Math.abs(this.player.x) > 96 && Math.abs(this.player.z) > 96;
       const tooNarrowForPads = halfViewWidth < 3.1;
       // 窄螢幕踏板只排在玩家下方；貼近南側或東西邊界放不下時改暫停作答
       const narrowCannotFit = halfViewWidth < 8 && !this.narrowPadsFit(question.choices.length);
       let paused = this.save.mathSettings?.pauseOnAnswer === true || atTightCorner || tooNarrowForPads || narrowCannotFit;
-      let pads = paused ? [] : this.createAnswerPads(question.choices);
+      let pads = paused ? [] : this.createAnswerPads(question.choices, kind === 'boss' ? this.bossEnemy : null);
       // 踏板實際擺出後再確認：圓台要整個在場地內，且標籤與踏板在目前視窗放得下、不被題目橫幅蓋住；否則改走暫停作答
       if (!paused && !this.answerPadsUsable(pads)) {
         paused = true;
@@ -615,40 +768,112 @@
       runTopic.questions++;
       this.mathRun.questions++;
       this.pushEnemiesAwayFromPads();
+      if (kind === 'boss') {
+        this.holdBoss();
+        this.pushBossOffPads(this.answerPads);
+      }
       this.ui.showMathQuestion(question, paused, this.mathCurrent.timeLeft, kind);
       return question;
     }
 
-    // 窄螢幕（半視野 < 8）答案踏板全排在玩家下方兩列：外列左右各一、內列靠中間，距離玩家 7.2～8.6。
+    // 頭目題還沒答完（含答錯一次等第二次、引爆、看解說）時，頭目停手
+    isBossHeld() {
+      return this.mathCurrent?.kind === 'boss' && this.mathMode !== 'none';
+    }
+
+    // 頭目題開始：收掉頭目已經放出的預警圈；出手倒數在作答中不走，答完後至少再隔 BOSS_RESUME_DELAY
+    holdBoss() {
+      this.telegraphs = (this.telegraphs || []).filter((tg) => !tg.fromBoss);
+      const boss = this.bossEnemy;
+      if (boss) boss.atkTimer = Math.max(boss.atkTimer || 0, BOSS_RESUME_DELAY);
+    }
+
+    // 窄螢幕（半視野 < 8）答案踏板全排在玩家下方：外側左右各一、較下方靠中間兩個（三選項時正下方一個），距離玩家 7～9.5。
     // 只排下方的原因：z 為負（畫面上方）的踏板，標籤會落在 DOM 題目橫幅底下被整個蓋住。
+    // 外側踏板比內側踏板偏外也偏上，走向任一個都不會先經過另一個（直走、八方向走都是）。
     // 下方放不下時（玩家太靠南側或東西邊界）由 startMathQuiz 改走暫停作答，見 narrowPadsFit。
-    // 窄螢幕踏板左右間距：夾在 1.2～4.25 之間，讓標籤與踏板都留在半視野內
+    // 窄螢幕外側踏板的左右間距：夾在 1.2～4.25 之間，讓標籤與踏板都留在半視野內
     narrowPadXOffset(halfViewWidth) {
       const compactSize = 1.5;
-      return Math.min(4.25, Math.max(1.2, halfViewWidth - compactSize - 0.5));
+      return Math.min(4.25, Math.max(1.2, halfViewWidth - compactSize - 0.05));
     }
 
     narrowPadSlots(count, xOffset) {
       const px = this.player.x;
       const pz = this.player.z;
-      const innerX = count === 3 ? 0 : 1.2;
-      const rowOneZ = Math.sqrt(Math.max(0, 7.2 * 7.2 - xOffset * xOffset));
-      // 內列要與外列踏板距離 > 2，也要距離玩家 ≥ 7
-      const rowTwoZ = Math.max(Math.sqrt(8.4 * 8.4 - innerX * innerX), rowOneZ + 2.1);
-      const slots = [
-        { x: xOffset, z: rowOneZ },
-        { x: -xOffset, z: rowOneZ },
-        { x: innerX, z: rowTwoZ },
-        { x: -innerX, z: rowTwoZ },
-      ];
+      const rowOneZ = Math.sqrt(Math.max(0, 7 * 7 - xOffset * xOffset));
+      const slots = [{ x: xOffset, z: rowOneZ }, { x: -xOffset, z: rowOneZ }];
+      if (count === 3) slots.push({ x: 0, z: rowOneZ + 2.85 });
+      else {
+        // 外側踏板往內縮時，內側那排跟著往下移，兩者中心仍隔 3.8 以上
+        const rowTwoZ = rowOneZ + Math.max(3, Math.sqrt(Math.max(0, 3.8 * 3.8 - (xOffset - 1.9) ** 2)));
+        slots.push({ x: 1.9, z: rowTwoZ }, { x: -1.9, z: rowTwoZ });
+      }
       return slots.slice(0, count).map((slot) => ({ x: px + slot.x, z: pz + slot.z }));
     }
 
-    // 窄螢幕的下方兩列踏板是否都放得進場地：用實際會擺出的位置，圓心加踏板半徑都要在場地內
+    // 畫面要寬到窄螢幕的踏板拉得開，不然走向內側踏板會擦到外側的
+    narrowPadsSpread(count, xOffset) {
+      return xOffset >= (count <= 3 ? 2.6 : 3.7);
+    }
+
+    // 窄螢幕的踏板是否放得下：拉得開，而且用實際會擺出的位置，圓心加踏板半徑都要在場地內
     narrowPadsFit(count = 4) {
       const halfViewWidth = this.renderer?.camera?.right || 20;
-      const slots = this.narrowPadSlots(count, this.narrowPadXOffset(halfViewWidth));
-      return slots.every((slot) => this.padInsideArena(slot.x, slot.z));
+      const xOffset = this.narrowPadXOffset(halfViewWidth);
+      if (!this.narrowPadsSpread(count, xOffset)) return false;
+      return this.narrowPadSlots(count, xOffset).every((slot) => this.padInsideArena(slot.x, slot.z));
+    }
+
+    // 寬螢幕踏板的排法，每組是相對玩家的 [左右, 上下]（上下為正是畫面下方），順序由右到左。
+    // 同一組裡任一個踏板都不落在「玩家到另一個踏板」的矩形範圍附近，所以直走、八方向走、稍微走偏都不會先踩到別的。
+    // 由前到後挑：左右對稱的三組（越後面越扁，給靠近南側邊界時用），
+    // 再來是偏向一側的排法和它的鏡像（靠近東西邊界或角落時用）。compact 左右不超過 6.9，給直向平板這類較窄的畫面。
+    // lastResort 更扁、走偏的餘裕較小，只在其他都放不下時用。
+    widePadLayouts(count, halfViewWidth) {
+      const out = Math.min(7.5, halfViewWidth - 1.25);
+      const mirror = (slots) => slots.map(([x, z]) => [-x, z]).reverse();
+      const bothSides = (slots) => [slots, mirror(slots)];
+      // 剩兩個（四選項或三選項答錯後重排）：一左一右；偏一側時一高一低
+      if (count === 2) {
+        return {
+          preferred: [
+            [[out, 3], [-out, 3]], [[8.8, 1.4], [-8.8, 1.4]], [[8.8, 0.7], [-8.8, 0.7]],
+            ...bothSides([[-1.2, 7.9], [-8.6, 1.2]]), [[6.9, 1.4], [-6.9, 1.4]], ...bothSides([[0, 8], [-6.9, 1.4]]),
+          ],
+          lastResort: [[[9.9, 0.7], [-9.9, 0.7]], ...bothSides([[-1.2, 7.9], [-9.2, 1.2]])],
+        };
+      }
+      const four = count === 4;
+      const centred = four ? [
+        [[out, 3], [2.8, 7.6], [-2.8, 7.6], [-out, 3]],
+        [[8.8, 1.4], [5.3, 4.6], [-5.3, 4.6], [-8.8, 1.4]],
+        [[8.8, 0.7], [5.9, 3.8], [-5.9, 3.8], [-8.8, 0.7]],
+      ] : [
+        [[out, 3], [0, 7.8], [-out, 3]],
+        [[8.8, 1.4], [5.3, 4.6], [-7.4, 1.8]],
+        [[8.8, 0.7], [5.9, 3.8], [-7.4, 0.9]],
+      ];
+      const aside = four ? [
+        [[2.8, 7.6], [-2.8, 7.6], [-6.4, 5], [-8.6, 1.6]],
+        [[-1.1, 9.6], [-4.4, 7.6], [-6.8, 4.6], [-8.6, 1.2]],
+      ] : [
+        [[-1.2, 7.9], [-6.2, 5], [-8.6, 1.2]],
+      ];
+      const compact = four ? [[[6.9, 1.4], [5, 4.9], [-5, 4.9], [-6.9, 1.4]]] : [[[6.9, 1.4], [5, 4.9], [-6.9, 1.4]]];
+      const compactAside = four ? [[2.8, 7.8], [-2, 8.2], [-5.4, 5], [-6.9, 1.4]] : [[0, 8], [-5.4, 5], [-6.9, 1.4]];
+      const lastResort = four ? [
+        [[9.9, 0.7], [6.5, 3], [-6.5, 3], [-9.9, 0.7]],
+        ...bothSides([[2.8, 7.6], [-2.8, 7.6], [-7, 4.6], [-9.5, 1.2]]),
+        ...bothSides([[-1.5, 9.6], [-4.9, 7.7], [-7.2, 4.6], [-9.1, 1.2]]),
+      ] : [
+        [[9.9, 0.7], [6.5, 3], [-7.4, 0.9]],
+        ...bothSides([[-1.2, 7.9], [-6.2, 5], [-9.2, 1.2]]),
+      ];
+      return {
+        preferred: [...centred, ...aside.flatMap(bothSides), ...compact, ...bothSides(compactAside)],
+        lastResort,
+      };
     }
 
     // 踏板圓心加半徑是否整個在場地內
@@ -663,132 +888,281 @@
       return this.renderer?.answerPadsFitView?.(pads) !== false;
     }
 
-    createAnswerPads(choices) {
-      const count = choices.length;
-      const pads = [];
+    createAnswerPads(choices, boss = null) {
       const halfViewWidth = this.renderer?.camera?.right || 20;
       const narrow = halfViewWidth < 8;
-      const edgeX = Math.abs(this.player.x) > 96;
-      const edgeZ = Math.abs(this.player.z) > 96;
-      const spread = count === 3 ? 1.02 : 1.25;
       const compactSize = narrow ? 1.5 : 2.35;
       const compactLabelSize = narrow ? 1.65 : 2.2;
-      let baseAngle = this.player.z > 96 ? -Math.PI / 2 : Math.PI / 2;
-      if (edgeX && edgeZ) {
-        if (this.player.x > 0 && this.player.z > 0) baseAngle = (250 * Math.PI) / 180;
-        else if (this.player.x > 0 && this.player.z < 0) baseAngle = (115 * Math.PI) / 180;
-        else if (this.player.x < 0 && this.player.z > 0) baseAngle = (295 * Math.PI) / 180;
-        else baseAngle = (65 * Math.PI) / 180;
-      } else if (edgeX) {
-        baseAngle = Math.atan2(-this.player.z, -this.player.x);
+      // 障礙物推到離踏板中心多遠：寬螢幕推到不蓋住踏板；窄螢幕沒有別的排法可挑，推太遠反而常擋住走道
+      const clearance = narrow ? 0.6 : ANSWER_PAD_RADIUS;
+      const blank = choices.map((label, i) => ({ index: i, label, x: 0, z: 0, radius: ANSWER_PAD_RADIUS, clearance, visualSize: compactSize, labelSize: compactLabelSize, broken: false }));
+      let pads = this.answerPadLayout(blank);
+      if (pads && boss) pads = this.layoutClearOfBoss(boss, blank, pads, false);
+      // 都放不下時照第一組交回去，startMathQuiz 檢查不過會改走暫停作答
+      if (!pads) {
+        const slots = narrow
+          ? this.narrowPadSlots(blank.length, this.narrowPadXOffset(halfViewWidth))
+          : this.widePadLayouts(blank.length, halfViewWidth).preferred[0].map(([x, z]) => ({ x: this.player.x + x, z: this.player.z + z }));
+        pads = blank.map((pad, i) => ({ ...pad, x: slots[i].x, z: slots[i].z }));
       }
-      // 寬螢幕玩家貼近南側邊界（z > 96）：踏板放左右兩側、不放在玩家正上方，避免被題目橫幅遮住（角度 ≤ 0 才不會超出場地）
-      let lateralAngles = null;
-      if (!narrow && this.player.z > 96) {
-        const off = [0.12, 0.55, 0.9, 1.3];
-        const right = off.map((a) => -a);
-        const left = off.map((a) => Math.PI + a);
-        if (this.player.x > 96) lateralAngles = left;
-        else if (this.player.x < -96) lateralAngles = right;
-        else lateralAngles = [right[0], left[0], right[1], left[1]];
-      }
-      const xOffset = this.narrowPadXOffset(halfViewWidth);
-      const narrowSlots = narrow ? this.narrowPadSlots(count, xOffset) : null;
-      for (let i = 0; i < count; i++) {
-        const t = count === 1 ? 0 : i / (count - 1) - 0.5;
-        const radius = 7.2 + i * 0.35;
-        let x;
-        let z;
-        const padRadius = ANSWER_PAD_RADIUS;
-        if (narrowSlots) {
-          x = narrowSlots[i].x;
-          z = narrowSlots[i].z;
-        } else {
-          const angle = lateralAngles ? lateralAngles[i] : baseAngle + t * spread;
-          x = this.player.x + Math.cos(angle) * radius;
-          z = this.player.z + Math.sin(angle) * radius;
-          // 先在同一圈上左右微調角度找沒有障礙物的位置（先要求寬鬆的距離，再退到只要不重疊）；
-          // 微調候選與原位置都必須整個在場地內，否則視為被擋住（貼場地邊界時不會被推出場外）。
-          // 都找不到時，下面的 clearObstaclesAroundPad 會把擋住的障礙物推開，保證每個踏板都走得到；
-          // 若原位置本身出界又找不到場內候選，startMathQuiz 會改走暫停作答。
-          const nudges = [0.28, -0.28, 0.56, -0.56, 0.84, -0.84];
-          for (const clearance of [1.5, 0.6]) {
-            if (this.padInsideArena(x, z) && !this.padBlockedByObstacle(x, z, clearance)) break;
-            const found = nudges.find((delta) => {
-              const nx = this.player.x + Math.cos(angle + delta) * radius;
-              const nz = this.player.z + Math.sin(angle + delta) * radius;
-              if (!this.padInsideArena(nx, nz) || this.padBlockedByObstacle(nx, nz, clearance)) return false;
-              x = nx;
-              z = nz;
-              return true;
-            });
-            if (found !== undefined) break;
-          }
-        }
-        this.clearObstaclesAroundPad(x, z, padRadius);
-        pads.push({ index: i, label: choices[i], x, z, radius: padRadius, visualSize: compactSize, labelSize: compactLabelSize, broken: false });
-      }
-      // 推開障礙物時可能擠到先前放好的踏板，最後再整體確認一次。
-      for (let pass = 0; pass < 2; pass++) {
-        for (const pad of pads) this.clearObstaclesAroundPad(pad.x, pad.z, pad.radius);
-      }
+      // 踏板位置固定不挪，擋住的障礙物推開
+      this.clearObstaclesAroundPads(pads);
       return pads;
     }
 
-    // 這個位置（半徑 clearance 內，從障礙物邊緣算起）是否被障礙物擋住
-    padBlockedByObstacle(x, z, clearance) {
-      return this.terrainZones.some((zone) => zone.kind === 'obstacle' && Math.hypot(zone.x - x, zone.z - z) < zone.radius + clearance);
+    // 把這些踏板排在玩家目前位置周圍，回傳排好的複本；目前的畫面與場地放不下時回傳 null。
+    // allowAbove：下方放不下時可以上下翻過來排到玩家上方（重排用；翻面後「不會先踩到別的」一樣成立）。
+    // accept：另外的條件，不符合的排法跳過
+    answerPadLayout(pads, allowAbove = false, accept = () => true) {
+      const halfViewWidth = this.renderer?.camera?.right || 20;
+      const { x: px, z: pz } = this.player;
+      const sides = allowAbove ? [1, -1] : [1];
+      const at = (slots) => pads.map((pad, i) => ({ ...pad, x: slots[i].x, z: slots[i].z }));
+      if (halfViewWidth < 8) {
+        const xOffset = this.narrowPadXOffset(halfViewWidth);
+        if (!this.narrowPadsSpread(pads.length, xOffset)) return null;
+        const slots = this.narrowPadSlots(pads.length, xOffset);
+        for (const side of sides) {
+          const placed = at(slots.map((slot) => ({ x: slot.x, z: pz + side * (slot.z - pz) })));
+          if (this.answerPadsUsable(placed) && accept(placed)) return placed;
+        }
+        return null;
+      }
+      const layouts = this.widePadLayouts(pads.length, halfViewWidth);
+      for (const side of sides) {
+        const place = (slots) => at(slots.map(([x, z]) => ({ x: px + x, z: pz + side * z })));
+        const fits = (slots) => slots.every(([x]) => Math.abs(x) <= halfViewWidth - 1.25) && this.answerPadsUsable(place(slots)) && accept(place(slots));
+        const chosen = layouts.preferred.find(fits) || layouts.lastResort.find(fits);
+        if (chosen) return place(chosen);
+      }
+      return null;
     }
 
-    // 後備：答案踏板周圍仍有障礙物時，把障礙物沿「從踏板往外」的方向推開，直到踏板旁留出可站立的空間。
-    // 障礙物本來就會緩慢移動、也會定期重新生成，推開不影響關卡；但踏板若被卡在障礙物裡，玩家就無法答題。
-    clearObstaclesAroundPad(x, z, padRadius) {
+    // 固定排法都放不下時（靠近場地邊緣：一邊出界、另一邊被題目框擋住）：在玩家周圍找一組
+    // 走向任一個都不會先踩到別的、彼此至少隔 1.5、放得進畫面的位置。找不到回傳 null。
+    searchPadLayout(pads, accept = () => true) {
+      const halfViewWidth = this.renderer?.camera?.right || 20;
+      const { x: px, z: pz } = this.player;
+      const maxSide = halfViewWidth < 8 ? this.narrowPadXOffset(halfViewWidth) : halfViewWidth - 1.25;
+      const spots = [];
+      for (const reach of [9.6, 8.4, 7.2]) {
+        for (let k = 0; k < 32; k++) {
+          const angle = (k / 32) * Math.PI * 2;
+          const dx = Math.cos(angle) * reach, dz = Math.sin(angle) * reach;
+          if (Math.abs(dx) > maxSide || !this.padInsideArena(px + dx, pz + dz)) continue;
+          if (this.renderer?.answerPadsFitView?.([{ ...pads[0], x: px + dx, z: pz + dz }]) === false) continue;
+          if (!accept([{ ...pads[0], x: px + dx, z: pz + dz }])) continue;
+          spots.push([dx, dz]);
+        }
+      }
+      const apart = ANSWER_PAD_RADIUS * 2 + 1.5;
+      const chosen = [];
+      let checks = 0;
+      let found = null;
+      const pick = (from) => {
+        if (chosen.length === pads.length) {
+          // 和固定排法一樣由右到左對應選項順序
+          const slots = chosen.slice().sort((a, b) => b[0] - a[0]);
+          const placed = pads.map((pad, i) => ({ ...pad, x: px + slots[i][0], z: pz + slots[i][1] }));
+          if (this.answerPadsUsable(placed) && accept(placed)) found = placed;
+          return !!found || ++checks >= 40; // 標籤排不下的組合試太多次就放棄
+        }
+        for (let i = from; i < spots.length; i++) {
+          const spot = spots[i];
+          const ok = chosen.every((other) => Math.hypot(spot[0] - other[0], spot[1] - other[1]) >= apart
+            && padPathClear(spot, other) && padPathClear(other, spot));
+          if (!ok) continue;
+          chosen.push(spot);
+          const done = pick(i + 1);
+          chosen.pop();
+          if (done) return true;
+        }
+        return false;
+      };
+      pick(0);
+      return found;
+    }
+
+    // 停著的頭目站在 (x, z) 時，它的圖有沒有蓋住任何一個踏板太多
+    bossCovers(boss, x, z, pads) {
+      return pads.some((pad) => this.renderer?.bossCoverRatio?.(boss, x, z, pad, this.player) > BOSS_MAX_COVER);
+    }
+
+    // 頭目作答時不動，擋在踏板前面會一直蓋著：chosen 這組會被蓋住時，先換踏板位置（固定排法、再另外找）；
+    // 換不到就照原本的，之後由 pushBossOffPads 挪頭目。只換位置，不影響要不要改暫停作答。
+    layoutClearOfBoss(boss, pads, chosen, allowAbove) {
+      const accept = (placed) => {
+        const at = pushedFromPads(boss, placed) || boss; // 太近會先被 pushEnemiesAwayFromPads 挪開
+        return !this.bossCovers(boss, at.x, at.z, placed);
+      };
+      if (accept(chosen)) return chosen;
+      return this.answerPadLayout(pads, allowAbove, accept) || this.searchPadLayout(pads, accept) || chosen;
+    }
+
+    // 踏板換不出位置時把停著的頭目挪開一次，挪到最近的合格位置：場內、不在障礙物裡、不壓到主角、不蓋踏板。
+    // 找不到就維持原狀。
+    pushBossOffPads(pads) {
+      const boss = this.bossEnemy;
+      if (this.mathCurrent?.kind !== 'boss' || !boss || !this.bossCovers(boss, boss.x, boss.z, pads)) return;
+      const player = this.player;
+      const withPlayer = [...pads, { x: player.x, z: player.z, visualSize: 1.5 }];
+      const ok = (x, z) => Math.abs(x) <= ARENA_LIMIT && Math.abs(z) <= ARENA_LIMIT
+        && Math.hypot(x - player.x, z - player.z) >= boss.radius + 0.55
+        && pads.every((pad) => Math.hypot(x - pad.x, z - pad.z) >= 3)
+        && this.terrainZones.every((zone) => zone.kind !== 'obstacle' || Math.hypot(x - zone.x, z - zone.z) >= zone.radius + boss.radius)
+        && !this.bossCovers(boss, x, z, withPlayer);
+      for (let step = 1; step <= 40; step++) {
+        for (let turn = 0; turn < 32; turn++) {
+          const a = (turn * Math.PI) / 16;
+          const x = boss.x + Math.cos(a) * step * 0.5;
+          const z = boss.z + Math.sin(a) * step * 0.5;
+          if (!ok(x, z)) continue;
+          boss.x = x;
+          boss.z = z;
+          return;
+        }
+      }
+    }
+
+    // 從玩家目前位置走向任一個踏板，都不會先經過另一個
+    padsClearFromPlayer(pads) {
+      const { x, z } = this.player;
+      const at = pads.map((pad) => [pad.x - x, pad.z - z]);
+      return at.every((target) => at.every((other) => target === other || padPathClear(target, other, 0)));
+    }
+
+    // 踏板真的排不出來：這一題改用暫停作答（選項視窗），剩下的作答時間照舊
+    switchToPausedQuestion() {
+      const current = this.mathCurrent;
+      if (!current) return;
+      current.paused = true;
+      this.mathMode = 'paused-question';
+      this.answerPads = [];
+      this.padMove = null;
+      this.ui.showMathQuestion(current.question, true, current.timeLeft, current.kind);
+      // 答錯後才改暫停作答（踏板移到一半才發現擋路）：提示照樣顯示、答錯的選項不能再按
+      if (current.hint) this.ui.showMathHint(current.hint, true, current.wrongChoices[0]);
+    }
+
+    // 答錯一次後玩家站在答錯的踏板上，從這裡走向原本的踏板可能先踩到第三個，所以把剩下的踏板重新排到玩家周圍。
+    // 固定排法放不下就另外找；真的找不到改暫停作答。陣列仍照選項編號排列，只改位置。
+    relayoutAnswerPads(retried = false) {
+      const remaining = this.answerPads.filter((pad) => !pad.broken);
+      if (!remaining.length) return false;
+      let placed = this.answerPadLayout(remaining, true) || this.searchPadLayout(remaining);
+      if (!placed) {
+        this.switchToPausedQuestion();
+        return false;
+      }
+      if (this.mathCurrent?.kind === 'boss' && this.bossEnemy) placed = this.layoutClearOfBoss(this.bossEnemy, remaining, placed, true);
+      this.padMove = {
+        retried,
+        t: 0,
+        duration: prefersReducedMotion() ? 0 : PAD_MOVE_SECONDS,
+        x: this.player.x,
+        z: this.player.z,
+        items: remaining.map((pad, i) => ({ pad, fromX: pad.x, fromZ: pad.z, toX: placed[i].x, toZ: placed[i].z })),
+      };
+      this.clearObstaclesAroundPads(placed);
+      this.pushEnemiesAwayFromPads(placed);
+      this.stepPadMove(0);
+      return true;
+    }
+
+    // 動畫期間玩家還在走，整組目的地跟著他平移（到場地邊界為止），移完時踏板正好排在他周圍
+    stepPadMove(dt) {
+      const move = this.padMove;
+      if (!move) return;
+      move.t += dt;
+      const k = move.duration > 0 ? Math.min(1, move.t / move.duration) : 1;
+      const ease = k * k * (3 - 2 * k);
+      const limit = ARENA_LIMIT - ANSWER_PAD_RADIUS;
+      let shiftX = this.player.x - move.x;
+      let shiftZ = this.player.z - move.z;
+      for (const item of move.items) {
+        shiftX = Math.max(-limit - item.toX, Math.min(limit - item.toX, shiftX));
+        shiftZ = Math.max(-limit - item.toZ, Math.min(limit - item.toZ, shiftZ));
+      }
+      const held = Math.hypot(shiftX - (this.player.x - move.x), shiftZ - (this.player.z - move.z)) > 1e-6;
+      for (const item of move.items) {
+        const toX = item.toX + shiftX;
+        const toZ = item.toZ + shiftZ;
+        item.pad.x = k < 1 ? item.fromX + (toX - item.fromX) * ease : toX;
+        item.pad.z = k < 1 ? item.fromZ + (toZ - item.fromZ) * ease : toZ;
+      }
+      if (k < 1) return;
+      this.padMove = null;
+      const moved = move.items.map((item) => item.pad);
+      this.clearObstaclesAroundPads(moved);
+      // 移動途中玩家往場地外緣走，整組被邊界擋住沒跟上，可能又擋到路、跑出畫面或被題目框蓋住：
+      // 再排一次（只一次），仍不行改暫停作答
+      if (this.padsClearFromPlayer(moved) && (!held || this.answerPadsUsable(moved))) {
+        this.pushBossOffPads(moved);
+        return;
+      }
+      if (move.retried) this.switchToPausedQuestion();
+      else this.relayoutAnswerPads(true);
+    }
+
+    // 障礙物不能擋住踏板（推到踏板旁留出可站立的空間），它的圖也不能蓋住踏板；不合的挪到最近的合格位置。
+    // 障礙物本來就會緩慢移動、也會定期重新生成，挪動不影響關卡；碰撞大小不變。
+    clearObstaclesAroundPads(pads) {
+      const renderer = this.renderer;
+      const player = this.player;
       for (const zone of this.terrainZones) {
         if (zone.kind !== 'obstacle') continue;
-        const need = zone.radius + 0.6;
-        let dx = zone.x - x;
-        let dz = zone.z - z;
-        let dist = Math.hypot(dx, dz);
-        if (dist >= need) continue;
-        if (dist < 0.01) {
-          dx = x - this.player.x || 1;
-          dz = z - this.player.z;
-          dist = Math.hypot(dx, dz) || 1;
-        }
-        const clampX = (v) => Math.max(-ARENA_LIMIT, Math.min(ARENA_LIMIT, v));
-        let nx = clampX(x + (dx / dist) * need);
-        let nz = clampX(z + (dz / dist) * need);
-        // 踏板貼近場地邊界、推出去被邊界擋住時，改往場地內側推。
-        if (Math.hypot(nx - x, nz - z) < need - 0.01) {
-          nx = clampX(x - (dx / dist) * need);
-          nz = clampX(z - (dz / dist) * need);
-        }
-        zone.x = nx;
-        zone.z = nz;
-      }
-    }
-
-    pushEnemiesAwayFromPads() {
-      for (const enemy of this.enemies) {
-        for (const pad of this.answerPads) {
-          const dx = enemy.x - pad.x;
-          const dz = enemy.z - pad.z;
-          const d = Math.hypot(dx, dz);
-          if (d > 0 && d < 3) {
-            const nx = dx / d;
-            const nz = dz / d;
-            enemy.x = pad.x + nx * 3.2;
-            enemy.z = pad.z + nz * 3.2;
-            enemy.kx += nx * 5;
-            enemy.kz += nz * 5;
-            break;
+        const ok = (x, z) => pads.every((pad) => Math.hypot(x - pad.x, z - pad.z) >= zone.radius + pad.clearance - 1e-6
+          && !(renderer?.obstacleCoverRatio?.(zone, x, z, pad) > PAD_MAX_COVER));
+        if (ok(zone.x, zone.z)) continue;
+        // 原本沒壓到玩家的，挪完也不能壓到
+        const body = zone.radius + 0.55;
+        const keepOff = Math.hypot(zone.x - player.x, zone.z - player.z) >= body;
+        const clamp = (v) => Math.max(-ARENA_LIMIT, Math.min(ARENA_LIMIT, v));
+        // 最近的合格位置；reach 步之內有不擋到「玩家走向踏板」那條路的就用它
+        const nearest = (reach, accept) => {
+          for (let step = 1; step <= reach; step++) {
+            for (let turn = 0; turn < 32; turn++) {
+              const a = (turn * Math.PI) / 16;
+              const x = clamp(zone.x + Math.cos(a) * step * 0.25);
+              const z = clamp(zone.z + Math.sin(a) * step * 0.25);
+              if ((keepOff && Math.hypot(x - player.x, z - player.z) < body) || !accept(x, z)) continue;
+              return { x, z };
+            }
           }
-        }
+          return null;
+        };
+        // 直走，和先直後橫、先橫後直的兩條折線都不擋到
+        const clear = (x, z, ax, az, bx, bz) => {
+          const dx = bx - ax, dz = bz - az;
+          const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+          return Math.hypot(x - ax - dx * t, z - az - dz * t) >= body;
+        };
+        const offPaths = (x, z) => pads.every((pad) => clear(x, z, player.x, player.z, pad.x, pad.z)
+          && clear(x, z, player.x, player.z, player.x, pad.z) && clear(x, z, player.x, pad.z, pad.x, pad.z)
+          && clear(x, z, player.x, player.z, pad.x, player.z) && clear(x, z, pad.x, player.z, pad.x, pad.z));
+        const spot = nearest(32, (x, z) => ok(x, z) && offPaths(x, z)) || nearest(64, ok);
+        if (spot) Object.assign(zone, spot);
       }
     }
 
-    updateMathWorldInteractions() {
+    pushEnemiesAwayFromPads(pads = this.answerPads) {
+      for (const enemy of this.enemies) {
+        const to = pushedFromPads(enemy, pads);
+        if (!to) continue;
+        enemy.x = to.x;
+        enemy.z = to.z;
+        enemy.kx += to.nx * 5;
+        enemy.kz += to.nz * 5;
+      }
+    }
+
+    updateMathWorldInteractions(dt = 0) {
       if (this.mathMode !== 'world-question') return;
+      // 踏板移動途中碰到不算作答
+      if (this.padMove) {
+        this.stepPadMove(dt);
+        return;
+      }
       for (const pad of this.answerPads) {
         if (!pad.broken && Math.hypot(this.player.x - pad.x, this.player.z - pad.z) <= pad.radius) {
           this.answerMathChoice(pad.index);
@@ -835,14 +1209,14 @@
           this.ui.hideMathAction();
           this.ui.hideMathBanner();
           this.ui.updateBossHud(this);
-          this.ui.showMathToast('答對了！頭目護盾破裂 12 秒，快把握攻擊時間。');
-          this.audio.playLevelUp();
+          this.ui.showMathToast('答對了！頭目護盾破裂 12 秒，快攻擊！');
+          this.audio.playCorrect?.();
           return;
         }
         this.mathMode = 'reward';
         this.answerPads = [];
         this.ui.showMathReward(question);
-        this.audio.playLevelUp();
+        this.audio.playCorrect?.();
         return;
       }
 
@@ -850,7 +1224,11 @@
       this.resetMathCombo();
       if (this.mathMode === 'world-question' && this.answerPads[index]) this.answerPads[index].broken = true;
       if (this.mathCurrent.attempts < 2) {
-        this.ui.showMathHint(getMisconceptionHint(question, index) || this.getMathHint(question.topic), this.mathMode === 'paused-question', index);
+        this.audio.playWrong?.();
+        const hint = getMisconceptionHint(question, index) || this.getMathHint(question.topic);
+        this.mathCurrent.hint = hint;
+        if (this.mathMode === 'world-question') this.relayoutAnswerPads();
+        this.ui.showMathHint(hint, this.mathMode === 'paused-question', index);
       } else {
         this.failMathQuestion('wrong');
       }
@@ -882,12 +1260,69 @@
 
     failMathQuestion(reason) {
       if (!this.mathCurrent || this.mathCurrent.completed) return;
+      // 走踏板作答時，爆炸從剛踩到的那個踏板冒出來
+      const pad = this.mathMode === 'world-question' ? this.answerPads[this.mathCurrent.wrongChoices?.at(-1)] : null;
       this.mathCurrent.completed = true;
       this.completeMathQuestion(false, reason);
-      this.mathMode = 'feedback';
-      this.mathFeedbackTimer = 3;
       this.answerPads = [];
-      this.ui.showMathExplanation(this.mathCurrent.question, this.mathCurrent.paused, reason);
+      this.padMove = null;
+      this.audio?.playWrong?.();
+      if (reason === 'wrong') this.startWrongBlast(pad);
+      else this.showMathFailure(reason);
+    }
+
+    showMathFailure(reason, note) {
+      this.mathMode = 'feedback';
+      this.mathFeedbackTimer = CONTINUE_DELAY;
+      this.ui.showMathExplanation(this.mathCurrent.question, reason, note);
+    }
+
+    // 爆炸期間（mathMode 'blast'）世界停住：怪打不到玩家，也不能再作答
+    startWrongBlast(pad) {
+      const player = this.player;
+      const before = Math.ceil(player.hp);
+      const floor = Math.min(player.hp, WRONG_BLAST_MIN_HP);
+      player.hp = Math.max(floor, player.hp - Math.round(player.maxHp * WRONG_BLAST_HP_RATIO));
+      // 血量可能有小數，顯示的扣血量照血條（無條件進位）的前後差
+      const shown = before - Math.ceil(player.hp);
+      const cause = pad ? '答錯兩次，踏板爆炸' : '答錯兩次，引爆了';
+      // 爆炸圖和扣血大字由 renderer 依這些資料畫（爆在 x, z）
+      this.mathBlast = {
+        timer: WRONG_BLAST_SECONDS,
+        duration: WRONG_BLAST_SECONDS,
+        x: pad ? pad.x : player.x,
+        z: pad ? pad.z : player.z,
+        padIndex: pad ? pad.index : null,
+        damage: shown,
+        reduced: prefersReducedMotion(),
+        note: shown > 0 ? `${cause}，扣了 ${shown} 點血。` : `${cause}；血量只剩一點點，沒有再扣。`,
+      };
+      this.mathMode = 'blast';
+      this.ui.hideMathAction?.();
+      this.ui.hideMathBanner?.();
+      this.spawnWrongBlast(this.mathBlast.x, this.mathBlast.z);
+      if (shown > 0) this.ui.markHpHit?.(); // 沒有扣到血就不框血條
+      this.audio?.playExplosion?.();
+      this.ui.updateHud?.(this);
+    }
+
+    // 爆炸圖和裂開的踏板由 renderer 畫；這裡只加震動和飛散的碎片。減少動態時不震、不飛，只顯示靜態爆炸圖
+    spawnWrongBlast(x, z) {
+      if (prefersReducedMotion() || !this.effects) return;
+      const colors = [0xff5a3c, 0xff9848, 0xffe86e, 0xfff6d8];
+      if (this.effects.length > 200) this.effects.length = 200; // 場上特效很多時碎片也要畫得出來
+      this.renderer?.addShake?.(0.45, 0.3);
+      for (let i = 0; i < 40; i++) {
+        const a = (i / 40) * Math.PI * 2 + Math.random() * 0.4;
+        const speed = 4 + Math.random() * 7;
+        this.spawnShard(x, z, colors[i % 4], 0.28 + Math.random() * 0.28, 0.42 + Math.random() * 0.2, Math.cos(a) * speed, Math.sin(a) * speed, 3 + Math.random() * 5, 0.7);
+      }
+    }
+
+    updateMathBlast(dt) {
+      this.mathBlast.timer -= dt;
+      this.updateEffects(dt);
+      if (this.mathBlast.timer <= 1e-9) this.showMathFailure('wrong', this.mathBlast.note);
     }
 
     completeMathQuestion(correct, reason) {
@@ -930,16 +1365,20 @@
         if (this.mathCurrent.timeLeft <= 0) this.failMathQuestion('time');
       } else if (this.mathMode === 'feedback') {
         this.mathFeedbackTimer = Math.max(0, this.mathFeedbackTimer - dt);
-        if (this.mathFeedbackTimer <= 0) {
-          const retryBossGate = this.mathCurrent?.kind === 'boss' && this.bossEncounterActive && this.bossEnemy?.hp > 0;
-          this.ui.hideMathAction();
-          this.ui.hideMathBanner();
-          this.mathMode = 'none';
-          this.mathCurrent = null;
-          if (retryBossGate) this.startMathQuiz('boss');
-          else if (!this.bossEncounterActive) this.nextQuizAt = this.elapsed + this.getQuizInterval();
-        }
       }
+    }
+
+    // 解說畫面的「繼續」：按鈕、Enter、空白鍵、手把 A 都走這裡
+    continueAfterExplanation() {
+      if (this.stateName !== 'playing' || this.mathMode !== 'feedback' || this.mathFeedbackTimer > 1e-6) return false;
+      const retryBossGate = this.mathCurrent?.kind === 'boss' && this.bossEncounterActive && this.bossEnemy?.hp > 0;
+      this.ui.hideMathAction();
+      this.ui.hideMathBanner();
+      this.mathMode = 'none';
+      this.mathCurrent = null;
+      if (retryBossGate) this.startMathQuiz('boss');
+      else if (!this.bossEncounterActive) this.nextQuizAt = this.elapsed + this.getQuizInterval();
+      return true;
     }
 
     chooseMathReward(index) {
@@ -961,7 +1400,6 @@
       const band = this.save.mathSettings?.band || 'middle';
       this.mathHarvest = { active: true, rule: PGS.MathQuest.makeHarvestRule(band, Math.random), timer: 25, collected: 0 };
       this.ui.showHarvestTask(this.mathHarvest);
-      this.ui.showMathToast(`稻穀豐收開始！${this.mathHarvest.rule.label}，收滿 5 個數字稻穀。`);
     }
 
     // 清掉場上沒撿的數字稻穀。可能在 updatePickups 迴圈中途被呼叫（撿到第 5 顆觸發稻浪），
@@ -980,6 +1418,11 @@
       this.ui.showMathToast(`稻穀豐收結束：收集到 ${collected} / 5 個符合的數字。`);
     }
 
+    // 附近已經有數字牌就不再掉，免得後期怪物多時牌疊成一堆、看不到數字
+    hasGrainNear(x, z) {
+      return this.pickups.some((pk) => pk.kind === 'math-grain' && Math.abs(pk.x - x) < GRAIN_GAP_X && Math.abs(pk.z - z) < GRAIN_GAP_Z);
+    }
+
     collectMathGrain(pickup) {
       if (!this.mathHarvest.active) return;
       const n = pickup.value;
@@ -994,11 +1437,10 @@
         return;
       }
       this.mathHarvest.collected++;
-      this.spawnFx(this.player.x, this.player.z, 0xb9e96f, 0.85, 0.18, 0.9);
+      this.spawnFx(this.player.x, this.player.z, 0xb9e96f, 0.85, 0.18, 0.9, false, 'spark');
       this.audio.playGem();
       this.ui.updateHarvestTask(this.mathHarvest);
       if (this.mathHarvest.collected >= 5) this.triggerHarvestWave();
-      else this.ui.showMathToast(`${n} 符合規則！豐收 ${this.mathHarvest.collected} / 5。`);
     }
 
     triggerHarvestWave() {
@@ -1022,7 +1464,7 @@
       for (let i = 0; i < 18; i++) {
         const angle = Math.random() * Math.PI * 2;
         const distance = Math.random() * 15;
-        this.spawnFx(x + Math.cos(angle) * distance, z + Math.sin(angle) * distance, 0xffd058, 0.7 + Math.random(), 0.25, 0.7);
+        this.spawnFx(x + Math.cos(angle) * distance, z + Math.sin(angle) * distance, 0xffd058, 0.7 + Math.random(), 0.25, 0.7, false, 'spark');
       }
       this.ui.showMathToast('稻浪衝出去了！附近怪物受到傷害並被擊退。');
     }
@@ -1228,6 +1670,15 @@
       return null;
     }
 
+    // 小遊戲還沒開始玩就離開：扣什麼退什麼
+    refundExploreCost(paidType) {
+      if (paidType === 'free') this.save.freeExplores = (this.save.freeExplores || 0) + 1;
+      else if (paidType === 'gold') this.save.gold += this.getExploreCost();
+      else return false;
+      writeSave(this.save);
+      return true;
+    }
+
     grantExploreBonus() {
       const bonusGold = 30;
       this.save.gold += bonusGold;
@@ -1374,9 +1825,11 @@
       return true;
     }
 
-    spawnFx(x, z, color, size, life, y = 0.55, flat = false) {
+    // kind 只決定畫面畫成哪一類像素圖（fx-art.js）；沒給就是原本的小方塊（槍口火花、碎片、光束）
+    spawnFx(x, z, color, size, life, y = 0.55, flat = false, kind = undefined) {
       if (this.effects.length > 320) return null;
       const fx = { x, z, y, color, size, maxSize: size, life, maxLife: life, flat };
+      if (kind) fx.kind = kind;
       this.effects.push(fx);
       return fx;
     }
@@ -1389,7 +1842,8 @@
 
     // 傷害數字：同一隻怪在 0.09 秒內的多次命中合併成一個數字（避免連發槍洗版）
     spawnDamageNumber(e, dmg, critical, killed) {
-      if (!this.showDamageNumbers || !this.renderer.spawnDamageNumber) return;
+      // 稻穀豐收期間不跳傷害數字，免得和地上的數字稻穀混在一起
+      if (this.mathHarvest?.active || !this.showDamageNumbers || !this.renderer.spawnDamageNumber) return;
       e.dmgAcc = (e.dmgAcc || 0) + dmg;
       e.dmgCrit = e.dmgCrit || critical;
       if (!killed && this.elapsed < (e.dmgNextAt || 0)) return;
@@ -1462,6 +1916,12 @@
       }
 
       const clampedDt = Math.min(dt, 0.05);
+      if (this.mathMode === 'blast') {
+        this.updateMathBlast(clampedDt);
+        this.renderer.renderFrame(this.getRenderState(), clampedDt);
+        this.ui.updateHud(this);
+        return;
+      }
       if (this.mathMode === 'paused-question' || this.mathMode === 'feedback') {
         this.updateMathOverlayTimer(clampedDt);
         this.renderer.renderFrame(this.getRenderState(), 0);
@@ -1484,8 +1944,8 @@
       this.updatePlayerStatuses(worldDt);
       if (this.stateName !== 'playing') return;
       this.updatePlayer(worldDt);
-      this.updateMathWorldInteractions();
-      if (this.mathMode === 'feedback' || this.mathMode === 'paused-question') {
+      this.updateMathWorldInteractions(worldDt);
+      if (this.mathMode === 'feedback' || this.mathMode === 'paused-question' || this.mathMode === 'blast') {
         this.renderer.renderFrame(this.getRenderState(), 0);
         this.ui.updateHud(this);
         return;
@@ -1522,7 +1982,10 @@
         waterPuddles: this.waterPuddles,
         answerPads: this.answerPads,
         mathHarvestWave: this.mathHarvestWave,
-        shakeEnabled: this.shakeEnabled,
+        mathMode: this.mathMode,
+        mathBlast: this.mathBlast,
+        shakeEnabled: this.isScreenShakeOn(),
+        reducedMotion: prefersReducedMotion(),
       };
     }
 
@@ -1549,6 +2012,8 @@
         this.player.x = Math.max(-ARENA_LIMIT, Math.min(ARENA_LIMIT, this.player.x + nx * spd * dt));
         this.player.z = Math.max(-ARENA_LIMIT, Math.min(ARENA_LIMIT, this.player.z + nz * spd * dt));
         if (Math.abs(nx) > 0.1) this.player.facing = nx > 0 ? 1 : -1;
+        this.player.faceX = nx; // 畫面用：角色面向移動方向，站住時保留
+        this.player.faceZ = nz;
         this.player.moving = true;
         this.player.walkTimer += dt;
       } else {
@@ -1888,7 +2353,7 @@
         def.color,
         fullyCharged ? 0.2 : 0.12
       );
-      this.spawnFx(this.player.x + dirX * 0.85, this.player.z + dirZ * 0.85, def.color, 0.75, 0.1, 0.72);
+      this.spawnFx(this.player.x + dirX * 0.85, this.player.z + dirZ * 0.85, def.color, 0.75, 0.1, 0.72, false, 'spark');
       this.audio.playShot(def.sound);
       this.renderer.addShake(fullyCharged ? 0.22 : 0.1, fullyCharged ? 0.12 : 0.06);
     }
@@ -1903,7 +2368,7 @@
     }
 
     triggerShockwave(sw) {
-      this.spawnFx(this.player.x, this.player.z, 0xffe86e, sw.radius * 1.4, 0.22, 0.08, true);
+      this.spawnFx(this.player.x, this.player.z, 0xffe86e, sw.radius * 1.4, 0.22, 0.08, true, 'ring');
       this.renderer.addShake(0.16, 0.1);
       const r2 = sw.radius * sw.radius;
       for (let i = 0; i < this.enemies.length; i++) {
@@ -2035,6 +2500,7 @@
         const extraHit = p.growingWave ? (p.scale - 1) * 0.65 : 0;
         for (let j = this.enemies.length - 1; j >= 0; j--) {
           const e = this.enemies[j];
+          if (!e) continue; // 共鳴爆炸可能在同一瞬間打倒好幾隻，這一格已經空了
           if (p.hitIds.has(e.id)) continue;
           const dx = e.x - p.x;
           const dz = e.z - p.z;
@@ -2248,7 +2714,7 @@
         if (e.chillCount >= 3) {
           e.chillCount = 0;
           e.freezeTimer = Math.max(e.freezeTimer, 1.35);
-          this.spawnFx(e.x, e.z, 0xb8f8ff, 1.05, 0.25);
+          this.spawnFx(e.x, e.z, 0xb8f8ff, 1.05, 0.25, undefined, false, 'frost');
         }
       }
 
@@ -2272,7 +2738,7 @@
           e.blindTimer = Math.max(e.blindTimer, rs.blindSec || 2.2);
           e.blindAngle = Math.random() * Math.PI * 2;
           if ((rs.dmgBonus || 0) > 0) e.hp -= rs.dmgBonus;
-          this.spawnFx(e.x, e.z, 0xfff6b8, 0.72, 0.16);
+          this.spawnFx(e.x, e.z, 0xfff6b8, 0.72, 0.16, undefined, false, 'spark');
         }
         if (p.runes.includes('vampire') && this.player.hp < this.player.maxHp) {
           const rs = this.getRuneEffectiveStats('vampire');
@@ -2306,7 +2772,7 @@
     }
 
     triggerImpactShockwave(x, z, radius, damage, knockback) {
-      this.spawnFx(x, z, 0xd29bff, radius * 1.2, 0.18, 0.1, true);
+      this.spawnFx(x, z, 0xd29bff, radius * 1.2, 0.18, 0.1, true, 'ring');
       const r2 = radius * radius;
       for (let i = this.enemies.length - 1; i >= 0; i--) {
         const e = this.enemies[i];
@@ -2374,14 +2840,14 @@
         const now = this.elapsed || 0;
         if (!(nearby.fxAt > now - 0.25)) {
           nearby.fxAt = now;
-          this.spawnFx(x, z, zone.frozen ? 0x9beeff : 0x55d9ff, zone.radius * 1.1, 0.16, 0.04, true);
+          this.spawnFx(x, z, zone.frozen ? 0x9beeff : 0x55d9ff, zone.radius * 1.1, 0.16, 0.04, true, 'ring');
         }
         return nearby;
       }
       zone.fxAt = this.elapsed || 0;
       this.waterPuddles.push(zone);
       if (this.waterPuddles.length > 16) this.waterPuddles.shift();
-      this.spawnFx(x, z, zone.frozen ? 0x9beeff : 0x55d9ff, zone.radius * 1.1, 0.16, 0.04, true);
+      this.spawnFx(x, z, zone.frozen ? 0x9beeff : 0x55d9ff, zone.radius * 1.1, 0.16, 0.04, true, 'ring');
       return zone;
     }
 
@@ -2415,7 +2881,7 @@
             const dist = Math.hypot(dx, dz) || 1;
             enemy.kx += (dx / dist) * 3.4;
             enemy.kz += (dz / dist) * 3.4;
-            this.spawnFx(enemy.x, enemy.z, 0xb8f8ff, 0.82, 0.18);
+            this.spawnFx(enemy.x, enemy.z, 0xb8f8ff, 0.82, 0.18, undefined, false, 'spark');
           }
         }
       }
@@ -2435,7 +2901,7 @@
       const resonance = this.getWeaponResonances(weapon).some((item) => item.id === 'noon-sun');
       const radius = resonance ? 6.2 : 4.2;
       const damage = (stats.pulseDamage || 42) * this.player.globalDamageMult;
-      this.spawnFx(this.player.x, this.player.z, 0xfff0a0, radius * 2, 0.24, 0.08, true);
+      this.spawnFx(this.player.x, this.player.z, 0xfff0a0, radius * 2, 0.24, 0.08, true, 'ring');
       for (const enemy of this.enemies.slice()) {
         const dx = enemy.x - this.player.x;
         const dz = enemy.z - this.player.z;
@@ -2452,7 +2918,7 @@
       const ids = new Set(this.getWeaponResonances(p.weaponRef).map((item) => item.id));
       if (ids.has('overload')) {
         this.triggerImpactShockwave(e.x, e.z, 1.9, p.damage * 0.22, 2.8);
-        this.spawnFx(e.x, e.z, 0xffa45c, 0.78, 0.14);
+        this.spawnFx(e.x, e.z, 0xffa45c, 0.78, 0.14, undefined, false, 'boom');
       }
       if (ids.has('frozen-water')) {
         this.createWaterPuddle(e.x, e.z, { life: 3, radius: 2.2, slowPct: 45, frozen: true });
@@ -2492,7 +2958,7 @@
         if (!next) break;
         visited.add(next.id);
         this.spawnFx((curX + next.x) * 0.5, (curZ + next.z) * 0.5, 0xfff49c, 0.55, 0.14);
-        this.spawnFx(next.x, next.z, 0xdca0ff, 0.65, 0.16);
+        this.spawnFx(next.x, next.z, 0xdca0ff, 0.65, 0.16, undefined, false, 'zap');
         curX = next.x;
         curZ = next.z;
         const conductiveBonus = this.isEnemyInWater(next) ? 1.35 : 1;
@@ -2511,12 +2977,13 @@
         v.fxTimer -= dt;
         if (v.fxTimer <= 0) {
           v.fxTimer = 0.12;
-          this.spawnFx(v.x, v.z, 0xd28cff, v.radius * 0.75, 0.16, 0.15, true);
+          this.spawnFx(v.x, v.z, 0xd28cff, v.radius * 0.75, 0.16, 0.15, true, 'swirl');
         }
 
         const r2 = v.radius * v.radius;
         for (let j = 0; j < this.enemies.length; j++) {
           const e = this.enemies[j];
+          if (e.isBoss && this.isBossHeld()) continue;
           const dx = v.x - e.x;
           const dz = v.z - e.z;
           const d2 = dx * dx + dz * dz;
@@ -2528,7 +2995,7 @@
         }
 
         if (v.life <= 0) {
-          this.spawnFx(v.x, v.z, 0xd28cff, v.radius * 1.2, 0.25, 0.3, true);
+          this.spawnFx(v.x, v.z, 0xd28cff, v.radius * 1.2, 0.25, 0.3, true, 'swirl');
           this.audio.playExplosion();
           for (let j = this.enemies.length - 1; j >= 0; j--) {
             const e = this.enemies[j];
@@ -2561,14 +3028,15 @@
     }
 
     explodeGrenade(p) {
-      this.spawnFx(p.x, p.z, 0xff9848, p.splashRadius * 1.15, 0.22, 0.2, true);
-      this.spawnFx(p.x, p.z, 0xffe86e, 1.3, 0.16, 0.6);
+      this.spawnFx(p.x, p.z, 0xff9848, p.splashRadius * 1.15, 0.22, 0.2, true, 'boom');
+      this.spawnFx(p.x, p.z, 0xffe86e, 1.3, 0.16, 0.6, false, 'boom');
       this.renderer.addShake(0.22, 0.12);
       this.audio.playExplosion();
 
       const r2 = p.splashRadius * p.splashRadius;
-      for (let i = this.enemies.length - 1; i >= 0; i--) {
-        const e = this.enemies[i];
+      // 共鳴爆炸會在途中打倒別的怪、讓陣列往前補位：先抄一份名單，每隻最多被這顆榴彈打一次，已倒下的跳過
+      for (const e of this.enemies.slice().reverse()) {
+        if (!this.enemies.includes(e)) continue;
         const dx = e.x - p.x;
         const dz = e.z - p.z;
         const d2 = dx * dx + dz * dz;
@@ -2621,15 +3089,15 @@
 
     damageEnemy(e, dmg, kx, kz, source = null) {
       if (e.isBoss && e.shielded) {
-        if (this.elapsed >= (e.shieldTextAt || 0)) {
+        if (!this.mathHarvest?.active && this.elapsed >= (e.shieldTextAt || 0)) {
           this.renderer?.spawnDamageNumber?.(e.x, e.z, '護盾', 'shield');
           e.shieldTextAt = this.elapsed + 0.65;
         }
-        e.hitFlash = 0.04;
+        e.hitFlash = prefersReducedMotion() ? SOFT_HIT_SECONDS : 0.04;
         return;
       }
       e.hp -= dmg;
-      e.hitFlash = 0.06;
+      e.hitFlash = prefersReducedMotion() ? SOFT_HIT_SECONDS : 0.06;
       e.kx += kx;
       e.kz += kz;
       if (source || dmg > 1) this.spawnDamageNumber(e, dmg, !!(source && source.critical), e.hp <= 0);
@@ -2639,7 +3107,7 @@
           this.enemies.splice(idx, 1);
           this.kills++;
           if (e.isBoss) {
-            this.spawnFx(e.x, e.z, 0xffd058, 4.2, 0.34, 0.18, true);
+            this.spawnFx(e.x, e.z, 0xffd058, 4.2, 0.34, 0.18, true, 'boom');
             const shardColor = ENEMY_SHARD_COLORS[e.type] || 0xffd058;
             for (let i = 0; i < 16; i++) {
               const angle = (i / 16) * Math.PI * 2 + Math.random() * 0.3;
@@ -2649,7 +3117,7 @@
             this.finishStageClear();
             return;
           }
-          this.spawnFx(e.x, e.z, 0xff6e6e, 0.85, 0.16);
+          this.spawnFx(e.x, e.z, 0xff6e6e, 0.85, 0.16, undefined, false, 'spark');
           // 擊倒像素碎片：沿各方向彈出、受重力落下
           const shardColor = ENEMY_SHARD_COLORS[e.type] || 0xff6e6e;
           const shardCount = e.type === 'elite' ? 10 : 5;
@@ -2660,7 +3128,9 @@
           }
           // 毒液死亡擴散
           if (e.poisonTimer > 0) {
-            this.spawnFx(e.x, e.z, 0x82eb58, 2.8, 0.25, 0.15, true);
+            const mist = this.spawnFx(e.x, e.z, 0x82eb58, 2.8, 0.25, 0.15, true);
+            // 畫成毒霧爆開的像素圖（大小、時間不變）；減少動態時只顯示一張、不擴散
+            if (mist) Object.assign(mist, { kind: 'venom', still: prefersReducedMotion() });
             for (let j = this.enemies.length - 1; j >= 0; j--) {
               const other = this.enemies[j];
               const dx = other.x - e.x;
@@ -2687,7 +3157,7 @@
           }
           if (Math.random() < e.goldChance) {
             this.pickups.push({ kind: 'coin', x: e.x + 0.3, z: e.z, value: e.type === 'elite' ? 12 : 2, bobPhase: 0 });
-            this.spawnFx(e.x + 0.3, e.z, 0xffed83, 0.62, 0.2, 0.7);
+            this.spawnFx(e.x + 0.3, e.z, 0xffed83, 0.62, 0.2, 0.7, false, 'spark');
             this.spawnShard(e.x + 0.3, e.z, 0xfff6b0, 0.14, 0.4, 0.6, -0.4, 4.6, 0.4);
           }
           if (Math.random() < this.vampireRuneRate && this.isRuneUnlocked('vampire')) {
@@ -2712,7 +3182,7 @@
               : { kind: 'op', val: stage.ops[Math.floor(Math.random() * stage.ops.length)] };
             this.pickups.push({ kind: 'card', card, x: e.x, z: e.z - 0.3, bobPhase: Math.random() * 6 });
           }
-          if (this.mathHarvest.active && Math.random() < 0.55) {
+          if (this.mathHarvest.active && Math.random() < 0.55 && !this.hasGrainNear(e.x + 0.2, e.z - 0.2)) {
             const band = this.save.mathSettings?.band || 'middle';
             const max = band === 'low' ? 20 : band === 'middle' ? 60 : 99;
             this.pickups.push({
@@ -2725,13 +3195,15 @@
     }
 
     updateEnemies(dt) {
+      const waiting = this.isBossHeld() ? this.enemies.find((e) => e.isBoss) : null;
+      const waitingX = waiting?.x, waitingZ = waiting?.z;
       for (let i = this.enemies.length - 1; i >= 0; i--) {
         const e = this.enemies[i];
         if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
         if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - dt);
         if (e.slowTimer <= 0) e.slowFactor = 1;
         if (e.freezeTimer > 0) e.freezeTimer = Math.max(0, e.freezeTimer - dt);
-        if (e.atkTimer > 0) e.atkTimer = Math.max(0, e.atkTimer - dt);
+        if (e.atkTimer > 0 && e !== waiting) e.atkTimer = Math.max(0, e.atkTimer - dt);
 
         // 中毒與燃燒持續傷害
         let dotDmg = 0;
@@ -2749,6 +3221,13 @@
             this.damageEnemy(e, 1, 0, 0);
             continue;
           }
+        }
+
+        // 等玩家作答的頭目：原地站好，不走、不出手、碰到也不扣血
+        if (e === waiting) {
+          e.vx = e.vz = e.kx = e.kz = 0;
+          e.walkPhase = 0;
+          continue;
         }
 
         const dx = this.player.x - e.x;
@@ -2832,6 +3311,10 @@
           }
         }
       }
+      if (waiting) {
+        waiting.x = waitingX;
+        waiting.z = waitingZ;
+      }
     }
 
     updatePickups(dt) {
@@ -2872,7 +3355,7 @@
             this.player.hp += healed;
             this.gainXp(pk.xp);
             this.audio.playGem();
-            this.spawnFx(this.player.x, this.player.z, 0xb9e96f, 0.62, 0.16, 1.0);
+            this.spawnFx(this.player.x, this.player.z, 0xb9e96f, 0.62, 0.16, 1.0, false, 'spark');
           } else if (pk.kind === 'rune') {
             this.openRunePick(pk.runeId);
             return;
@@ -2881,13 +3364,13 @@
             this.save.gearBag.push(item);
             writeSave(this.save);
             this.audio.playLevelUp();
-            this.spawnFx(this.player.x, this.player.z, 0x4ce0c0, 0.9, 0.22, 1.0);
+            this.spawnFx(this.player.x, this.player.z, 0x4ce0c0, 0.9, 0.22, 1.0, false, 'spark');
           } else if (pk.kind === 'card') {
             const c = { uid: this.save.nextUid++, kind: pk.card.kind, val: pk.card.val };
             this.save.cards.push(c);
             writeSave(this.save);
             this.audio.playGem();
-            this.spawnFx(this.player.x, this.player.z, 0xfff2c4, 0.75, 0.2, 1.0);
+            this.spawnFx(this.player.x, this.player.z, 0xfff2c4, 0.75, 0.2, 1.0, false, 'spark');
           }
         }
       }
@@ -2910,7 +3393,7 @@
       if (!canSocketAny) {
         this.runGold += 10;
         this.audio.playGem();
-        this.spawnFx(this.player.x, this.player.z, 0xffd058, 0.7, 0.2, 1.0);
+        this.spawnFx(this.player.x, this.player.z, 0xffd058, 0.7, 0.2, 1.0, false, 'spark');
         return;
       }
 
@@ -3010,8 +3493,8 @@
       ];
 
       while (choices.length < 3) {
-        const p = passives.shift();
-        if (p) choices.push(p);
+        // 隨機抽、不重複。以前固定從第一項拿，補給箱每次都出現，高能彈藥永遠輪不到。
+        choices.push(passives.splice(Math.floor(Math.random() * passives.length), 1)[0]);
       }
 
       this.ui.showLevelUp(choices, (choice) => {
@@ -3100,7 +3583,7 @@
           this.terrainZones[i] = this.spawnTerrainZone(stage, null, 8.5);
           // 答題中新長出的障礙物若落在踏板旁，立刻推開，免得踏板被卡住。
           if (this.terrainZones[i].kind === 'obstacle' && this.mathMode === 'world-question') {
-            for (const pad of this.answerPads) this.clearObstaclesAroundPad(pad.x, pad.z, pad.radius);
+            this.clearObstaclesAroundPads(this.answerPads.filter((pad) => !pad.broken));
           }
           continue;
         }
@@ -3116,7 +3599,7 @@
           z.strikeTimer -= dt;
           if (z.strikeTimer <= 0) {
             z.strikeTimer = 2.2 + Math.random() * 0.8;
-            this.spawnFx(z.x, z.z, 0xffe455, z.radius * 1.4, 0.22, 0.25, true);
+            this.spawnFx(z.x, z.z, 0xffe455, z.radius * 1.4, 0.22, 0.25, true, 'zap');
             if (inside) {
               const dmg = Math.max(3, Math.round((12 - this.player.def * 0.3) * (1 + this.player.dr * 0.01)));
               this.player.hp -= dmg;
@@ -3139,7 +3622,7 @@
           this.player.poisonTick -= 0.5;
           const dmg = Math.max(2, Math.round(this.player.maxHp * 0.025 * (1 + this.player.dr * 0.01)));
           this.player.hp -= dmg;
-          this.spawnFx(this.player.x, this.player.z, 0x62f582, 0.9, 0.18, 0.8);
+          this.spawnFx(this.player.x, this.player.z, 0x62f582, 0.9, 0.18, 0.8, false, 'hurt');
           if (this.player.hp <= 0) {
             this.player.hp = 0;
             this.finishRun();
@@ -3156,7 +3639,7 @@
       const finalDmg = Math.max(1, Math.round(afterDr - this.player.def));
       this.player.hp -= finalDmg;
       this.player.invuln = 0.18;
-      if (this.showDamageNumbers && this.renderer.spawnDamageNumber) this.renderer.spawnDamageNumber(this.player.x, this.player.z, finalDmg, 'player');
+      if (!this.mathHarvest?.active && this.showDamageNumbers && this.renderer.spawnDamageNumber) this.renderer.spawnDamageNumber(this.player.x, this.player.z, finalDmg, 'player');
       this.renderer.addShake(0.22, 0.12);
       this.audio.playHurt();
 
@@ -3185,7 +3668,7 @@
           p.bleedTick -= 0.5;
           const dmg = Math.max(1, Math.round(p.maxHp * 0.02 * (1 + p.dr * 0.01)));
           p.hp -= dmg;
-          this.spawnFx(p.x, p.z, 0xd83242, 0.75, 0.16, 0.75);
+          this.spawnFx(p.x, p.z, 0xd83242, 0.75, 0.16, 0.75, false, 'hurt');
           if (p.hp <= 0) {
             p.hp = 0;
             this.finishRun();
@@ -3203,7 +3686,7 @@
           p.burnTick -= 0.5;
           const dmg = Math.max(2, Math.round(p.maxHp * 0.025 * (1 + p.dr * 0.01)));
           p.hp -= dmg;
-          this.spawnFx(p.x, p.z, 0xff7a2e, 0.85, 0.16, 0.8);
+          this.spawnFx(p.x, p.z, 0xff7a2e, 0.85, 0.16, 0.8, false, 'hurt');
           if (p.hp <= 0) {
             p.hp = 0;
             this.finishRun();
@@ -3285,8 +3768,10 @@
         tg.timer -= dt;
         if (tg.timer <= 0) {
           this.telegraphs.splice(i, 1);
-          this.spawnFx(tg.x, tg.z, tg.fxColor, tg.radius * 1.4, 0.24, 0.22, true);
-          this.spawnFx(tg.x, tg.z, 0xffffff, tg.radius * 0.7, 0.16, 0.6);
+          // 冰法師是冰霜、雷法師是電光，火法師和頭目是爆炸
+          const kind = tg.fxColor === 0x76e8ff ? 'frost' : tg.fxColor === 0xffe45e ? 'zap' : 'boom';
+          this.spawnFx(tg.x, tg.z, tg.fxColor, tg.radius * 1.4, 0.24, 0.22, true, kind);
+          this.spawnFx(tg.x, tg.z, 0xffffff, tg.radius * 0.7, 0.16, 0.6, false, 'spark');
           if (Math.hypot(this.player.x - tg.x, this.player.z - tg.z) <= tg.radius) {
             this.applyDamageToPlayer(tg.damage, tg.status);
             if (this.stateName !== 'playing') return;

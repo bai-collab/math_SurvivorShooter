@@ -189,7 +189,7 @@ test('舊存檔可載入，低年級預設暫停且保留已手動設定', () =>
   }
 });
 
-test('暫停題可用鍵盤 1–4 作答，第二次錯答顯示解說而不扣生命', () => {
+test('暫停題可用鍵盤 1–4 作答，第一次錯答不扣生命；第二次引爆扣血後顯示解說', () => {
   const oldAddEventListener = gameSandbox.addEventListener;
   const listeners = {};
   gameSandbox.addEventListener = (name, callback) => { listeners[name] = callback; };
@@ -206,8 +206,9 @@ test('暫停題可用鍵盤 1–4 作答，第二次錯答顯示解說而不扣�
     const remainingWrong = question.choices.findIndex((_, index) => index !== question.answerIndex && index !== (question.answerIndex + 1) % question.choices.length);
     if (remainingWrong >= 0) game.answerMathChoice(remainingWrong);
     else game.answerMathChoice(question.answerIndex);
+    game.updateMathBlast(1); // 第二次答錯先爆炸，再出解說
     assert.equal(game.mathMode, 'feedback');
-    assert.equal(game.player.hp, 50);
+    assert.equal(game.player.hp, 30);
     assert.equal(game.save.mathStats.questions, 1);
   } finally {
     gameSandbox.addEventListener = oldAddEventListener;

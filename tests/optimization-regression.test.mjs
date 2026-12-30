@@ -124,6 +124,7 @@ test('暫停作答時重複選同一個錯誤選項會被忽略，不會直接�
 
   const another = question.choices.findIndex((_, i) => i !== question.answerIndex && i !== wrong);
   game.answerMathChoice(another);
+  game.updateMathBlast(1); // 第二次答錯先爆炸，再出解說
   assert.equal(game.mathMode, 'feedback', '換另一個錯誤選項才算第二次錯答');
 });
 

@@ -20,8 +20,8 @@
       address: '北社尾路 168 號',
       npc: '警衛林伯伯 ＆ 導護阿姨',
       desc: '放學鐘聲響了，校門口排起長長的路隊。幫忙指揮交通，就能跟警衛室借到連射裝備！',
-      x: 151,
-      y: 167,
+      x: 148,
+      y: 143,
       color: '#4ce0c0',
       categoryLabel: '連射武器',
       rewards: [
@@ -98,6 +98,7 @@
       minigame: 'catch',
       minigameTitle: '公園接嘉義椪柑',
       minigameHint: '用左右按鈕（或鍵盤 A / D）移動竹籃，接住 8 顆椪柑，閃開枯樹枝！',
+      minigameHintTouch: '用左右按鈕移動竹籃，接住 8 顆椪柑，閃開枯樹枝！',
       atlasIcon: 'park',
       atlasKnowledge: '學區有稻田，常見白鷺鷥；觀察生物時可以練習分類計數。',
       mathConcept: '分類計數、加減',
@@ -161,6 +162,7 @@
       minigame: 'drum',
       minigameTitle: '廟會大鼓節奏',
       minigameHint: '鼓點進入圓圈時按下「敲大鼓」（或空白鍵），成功敲中 6 下！',
+      minigameHintTouch: '鼓點進入圓圈時按下「敲大鼓」，成功敲中 6 下！',
       atlasIcon: 'drum',
       atlasKnowledge: '學區有宗祠與廟宇；本據點的角色和小遊戲都是虛構情境。',
       mathConcept: '節奏規律、次數統計',
@@ -250,7 +252,7 @@
       name: '校內一畝田',
       address: '北園國小校園',
       npc: '一畝田種植小隊',
-      desc: '用秧苗排出整齊的長方形陣列，看看幾行幾列能剛好排滿。',
+      desc: '用秧苗排出整齊的長方形陣列，看看排幾排、每排幾株能剛好排滿。',
       x: 145,
       y: 148,
       color: '#b9e96f',
@@ -258,7 +260,7 @@
       rewards: [{ type: 'weapon', id: 'fraction_splitter' }, { type: 'rune', id: 'rice' }],
       minigame: 'array',
       minigameTitle: '插秧陣列',
-      minigameHint: '看秧苗總數，選出能排成長方形的行數 × 列數。答對 3 題即可過關。',
+      minigameHint: '看秧苗總數，選出剛好能排成長方形的排法。答對 3 題即可過關。',
       atlasIcon: 'rice',
       atlasKnowledge: '「一畝田」供 4～6 年級學生插秧，種植台南 11 號稻米。',
       mathConcept: '乘法陣列、面積',
@@ -380,14 +382,17 @@
   // 社區層只畫一個「北園國小」入口；進入後換成程式繪製的校園地圖（同樣 480×350 座標）。
   // loc.x / loc.y 仍是原本社區地圖的座標（舊測試與圖鑑沿用），校園層另用 loc.campus。
   // =========================================================
+  // 校園配置照 2026-12-23 的 Google 地圖衛星圖排（上北下南）：
+  // 操場在最北邊，中間是益昌樓和南棟，大門在南邊偏西的北社尾路上；一畝田在東側，夾在益昌樓、體育館和停車場之間。
+  // 校史牆是遊戲虛構的據點；稻穀埕在一畝田西側（2026-12-23 使用者確認）。
   const CAMPUS_POS = {
-    beiyuan_gate: { x: 240, y: 290 },
-    rainbow_stairs: { x: 72, y: 104 },
-    solar_roof: { x: 300, y: 92 },
-    beiyuan_slide: { x: 112, y: 198 },
-    one_mu_field: { x: 90, y: 266 },
-    rice_drying_yard: { x: 190, y: 268 },
-    school_history_wall: { x: 310, y: 260 },
+    beiyuan_gate: { x: 125, y: 288 },
+    rainbow_stairs: { x: 277, y: 263 },
+    solar_roof: { x: 226, y: 190 },
+    beiyuan_slide: { x: 220, y: 294 },
+    one_mu_field: { x: 390, y: 186 },
+    rice_drying_yard: { x: 341, y: 172 },
+    school_history_wall: { x: 84, y: 195 },
   };
   for (const loc of LOCATIONS) {
     if (CAMPUS_POS[loc.id]) {
@@ -401,30 +406,54 @@
     p: [[minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY], [minX, minY]],
   });
 
-  const CAMPUS = {
-    // 校園範圍（圍牆內側）；校門在南側中央，缺口 x 222～258
-    bounds: { minX: 20, minY: 24, maxX: 460, maxY: 318 },
-    start: { x: 240, y: 308 },
-    gateGap: { minX: 222, maxX: 258 },
-    // 會擋住主角的東西：教學大樓、溜滑梯塔、稻穀埕後牆、校史牆、警衛室與圍牆
-    // 前 5 個是建築物，後面是圍牆與校門柱（繪圖時用低牆畫）
-    colliders: [
-      rectCollider(110, 42, 370, 72),
-      rectCollider(54, 148, 78, 170),
-      rectCollider(164, 240, 218, 252),
-      rectCollider(270, 232, 350, 242),
-      rectCollider(266, 292, 290, 310),
-      rectCollider(14, 18, 20, 322),
-      rectCollider(460, 18, 466, 322),
-      rectCollider(14, 18, 466, 24),
-      rectCollider(14, 316, 222, 322),
-      rectCollider(258, 316, 466, 322),
-      rectCollider(212, 306, 222, 316),
-      rectCollider(258, 306, 268, 316),
-    ],
+  const polyCollider = (points) => {
+    const xs = points.map((pt) => pt[0]);
+    const ys = points.map((pt) => pt[1]);
+    return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys), p: points.concat([points[0]]) };
   };
-  // 操場跑道（橢圓）：繪圖與跑步動畫共用
-  const CAMPUS_TRACK = { cx: 385, cy: 172, rx: 70, ry: 50 };
+
+  // 建築物（會擋路，繪圖也用同一組座標，改一處就好）
+  const CAMPUS_BUILDINGS = {
+    mainEast: rectCollider(124, 214, 276, 240), // 南棟東段（大門正對面）
+    mainWest: rectCollider(42, 214, 108, 240), // 南棟西段；兩段中間是穿堂
+    yichang: rectCollider(204, 150, 326, 172), // 益昌樓
+    stage: rectCollider(181, 138, 199, 146), // 益昌樓西端的圓頂司令台
+    northWest: rectCollider(50, 144, 142, 166), // 西北棟
+    northWestWing: rectCollider(26, 170, 58, 192),
+    hall: rectCollider(66, 258, 104, 288), // 大門旁的弧頂禮堂
+    gym: rectCollider(368, 96, 440, 146), // 體育館
+    southEast: polyCollider([[308, 258], [333, 267], [281, 305], [246, 297]]), // 東南斜棟
+    slideTower: rectCollider(236, 266, 248, 276),
+    historyWall: rectCollider(62, 176, 106, 182),
+    carShed: rectCollider(406, 216, 416, 254),
+    guard: rectCollider(76, 299, 94, 311), // 警衛室在大門西側
+  };
+  const GATE_GAP = { minX: 107, maxX: 143 };
+  const CAMPUS_WALLS = [
+    rectCollider(14, 18, 20, 322),
+    rectCollider(460, 18, 466, 322),
+    rectCollider(14, 18, 466, 24),
+    rectCollider(14, 316, GATE_GAP.minX, 322),
+    rectCollider(GATE_GAP.maxX, 316, 466, 322),
+    rectCollider(GATE_GAP.minX - 10, 306, GATE_GAP.minX, 316),
+    rectCollider(GATE_GAP.maxX, 306, GATE_GAP.maxX + 10, 316),
+  ];
+  const CAMPUS = {
+    // 校園範圍（圍牆內側）；大門在南側偏西
+    bounds: { minX: 20, minY: 24, maxX: 460, maxY: 318 },
+    start: { x: 125, y: 308 },
+    gateGap: GATE_GAP,
+    colliders: Object.values(CAMPUS_BUILDINGS).concat(CAMPUS_WALLS),
+  };
+  // 操場跑道（兩端半圓、中間直線）：繪圖與跑步動畫共用；cap 是半圓的水平半徑
+  const CAMPUS_TRACK = { cx: 182, cy: 84, rx: 130, ry: 38, cap: 50 };
+  const CAMPUS_FLAG = { x: 160, y: 250 };
+  // 校園裡的樹（樹根座標）；舊畫法和立體畫法共用
+  const CAMPUS_TREES = [[34, 44], [62, 40], [96, 41], [130, 40], [170, 41], [206, 40], [244, 41], [282, 41], [312, 44], [344, 46],
+    [372, 50], [398, 46], [424, 52], [446, 66], [452, 96], [28, 64], [28, 100], [30, 214], [30, 250], [48, 262],
+    [178, 184], [194, 190], [246, 188], [330, 256], [356, 210], [446, 168], [450, 196], [440, 222], [452, 244],
+    [432, 262], [446, 280], [418, 284], [398, 296], [430, 304], [374, 290], [352, 304], [326, 306], [302, 312], [340, 282],
+    [214, 268], [198, 262], [256, 264], [270, 312], [34, 312], [54, 312]];
 
   // 兩個「入口」：社區層的北園國小校門、校園層的離開校園出口。走近後按行動鈕（或點它）就切換。
   const PORTALS = {
@@ -432,8 +461,8 @@
       id: 'portal_campus',
       portal: 'campus',
       name: '北園國小入口',
-      x: 151,
-      y: 167,
+      x: 148,
+      y: 143,
       color: '#ffe45e',
       atlasIcon: 'school',
       rewards: [],
@@ -442,15 +471,16 @@
       id: 'portal_community',
       portal: 'community',
       name: '離開校園，回社區',
-      x: 240,
+      x: 125,
       y: 330,
       color: '#4ce0c0',
       atlasIcon: 'exit',
       rewards: [],
     },
   };
-  // 社區地圖上校園的高亮範圍（只是視覺提示，不擋路也不會自動傳送）
-  const CAMPUS_ZONE = { x: 108, y: 90, w: 78, h: 86 };
+  // 社區地圖上校園的高亮範圍（只是視覺提示，不擋路也不會自動傳送）。
+  // 由 Google 地圖衛星圖的圍牆位置換算：西到北園街、南到北社尾路、東到北社尾路 166 巷
+  const CAMPUS_ZONE = { x: 136, y: 90, w: 52, h: 56 };
 
   const isCampusLoc = (loc) => loc.zone === 'campus';
   const posOf = (loc, layer) => (layer === 'campus' && loc.campus ? loc.campus : loc);
@@ -461,6 +491,8 @@
     const gap = 3 * invScale;
     return { x: x - s / 2 - invScale, y: y - gap - s - invScale, w: s + 2 * invScale, h: s + 2 * invScale + gap };
   };
+
+  const FADE_MS = 220; // 舊平面圖換成立體圖的淡入時間
 
   class CommunityExplore {
     constructor(game, ui) {
@@ -486,6 +518,7 @@
         mgHint: document.getElementById('explore-mg-hint'),
         mgStage: document.getElementById('explore-mg-stage'),
         mgCancelBtn: document.getElementById('explore-mg-cancel-btn'),
+        mgRefund: document.getElementById('explore-mg-refund'),
         zoomInBtn: document.getElementById('explore-zoom-in'),
         zoomOutBtn: document.getElementById('explore-zoom-out'),
         zoomResetBtn: document.getElementById('explore-zoom-reset'),
@@ -508,13 +541,15 @@
       this.lastTime = 0;
       this.animTime = 0;
 
-      this.player = { x: 151, y: 167, vx: 0, vy: 0, dir: 'down', walkTimer: 0 };
+      // 站在校門前面一點，不然一打開就被門牌擋成半透明
+      this.player = { x: PORTALS.campus.x, y: PORTALS.campus.y + 8, vx: 0, vy: 0, dir: 'down', walkTimer: 0 };
       this.cam = { x: MAP_W / 2, y: MAP_H / 2, zoom: 1, minZoom: 1, maxZoom: 3.5, followPlayer: true };
       this.dragState = null;
       this.moveTarget = null;
       this.keys = {};
       this.nearbyLoc = null;
       this.activeMiniGameCleanup = null;
+      this.mgCharge = null; // 這一場小遊戲扣了什麼：{ type: 'free' | 'gold', played }
       // F9：目前在哪一層（'community' 社區／'campus' 北園國小校園）。只存在記憶體，不寫入存檔。
       this.layer = 'community';
       this.communityPlayer = null;
@@ -522,6 +557,10 @@
       this.campusCanvas = this.buildCampusMap();
 
       this.bindEvents();
+      // 主角一開始面向下：這一個方向開網頁時先做好，立體圖還沒好就打開時不必當場做
+      this._flatHero(false);
+      // 趁停在首頁，先分批準備探索的立體地圖（社區做完接著做校園）
+      this._townArt();
     }
 
     bindEvents() {
@@ -582,18 +621,21 @@
 
         let snapped = null;
         const snapDist = 24 / Math.sqrt(this.cam.zoom);
+        const inCampusZone = this.layer === 'community'
+          && world.x >= CAMPUS_ZONE.x && world.x <= CAMPUS_ZONE.x + CAMPUS_ZONE.w
+          && world.y >= CAMPUS_ZONE.y && world.y <= CAMPUS_ZONE.y + CAMPUS_ZONE.h;
         for (const loc of this.getInteractables()) {
           const pos = posOf(loc, this.layer);
-          if (Math.hypot(world.x - pos.x, world.y - pos.y) <= snapDist) {
+          // 點在北園國小範圍裡時校園優先，要點到隔壁據點的圖示本身才算點那個據點
+          const reach = inCampusZone && !loc.portal ? Math.min(snapDist, 12) : snapDist;
+          if (Math.hypot(world.x - pos.x, world.y - pos.y) <= reach) {
             snapped = { x: pos.x, y: pos.y };
             if (loc.portal) snapped.portal = loc.portal;
             break;
           }
         }
         // 社區層點到高亮的北園國小範圍，也當成點校園入口
-        if (!snapped && this.layer === 'community'
-          && world.x >= CAMPUS_ZONE.x && world.x <= CAMPUS_ZONE.x + CAMPUS_ZONE.w
-          && world.y >= CAMPUS_ZONE.y && world.y <= CAMPUS_ZONE.y + CAMPUS_ZONE.h) {
+        if (!snapped && inCampusZone) {
           snapped = { x: PORTALS.campus.x, y: PORTALS.campus.y, portal: 'campus' };
         }
         // 校園層的目的地夾在圍牆內側（CAMPUS.bounds），社區層沿用整張地圖範圍
@@ -627,12 +669,12 @@
 
       if (this.els.zoomInBtn) {
         this.els.zoomInBtn.addEventListener('click', () => {
-          this.zoomAt(this.cam.zoom * 1.35, MAP_W / 2, MAP_H / 2);
+          this.zoomOnHero(this.cam.zoom * 1.35);
         });
       }
       if (this.els.zoomOutBtn) {
         this.els.zoomOutBtn.addEventListener('click', () => {
-          this.zoomAt(this.cam.zoom / 1.35, MAP_W / 2, MAP_H / 2);
+          this.zoomOnHero(this.cam.zoom / 1.35);
         });
       }
       if (this.els.zoomResetBtn) {
@@ -689,6 +731,10 @@
       this.syncLayerUi();
       this.renderQuickList();
       this.updateNearbyLocation(true);
+      this._flatShown = null;
+      this._fadeStart = 0;
+      this._townArt();
+      this._wakeArt();
       this.lastTime = performance.now();
       this.loop(this.lastTime);
     }
@@ -969,6 +1015,8 @@
         this.roadLabelRects = this.communityRoadLabelRects || [];
       }
       this.resetView();
+      this._fadeStart = 0;
+      this._wakeArt();
       if (this.els.canvas && this.els.canvas.classList) this.els.canvas.classList.remove('dragging');
       if (this.isOpen) {
         this.syncLayerUi();
@@ -1036,7 +1084,7 @@
       if (!closest) {
         const inCampus = this.layer === 'campus';
         this.els.locTitle.textContent = inCampus ? '走在北園國小校園裡' : '漫步在嘉義市西區・北社尾社區';
-        this.els.locMeta.textContent = '使用 WASD / 方向鍵移動，或直接點擊地圖上的據點走過去';
+        this.els.locMeta.textContent = PGS.touchWording?.() ? '點地圖上的據點，就能走過去' : '使用 WASD / 方向鍵移動，或直接點擊地圖上的據點走過去';
         this.els.locDesc.textContent = inCampus
           ? '彩虹階梯、旋轉溜滑梯、一畝田、稻穀埕、校史牆、屋頂太陽光電和校門口都在校園裡，走近就能玩小遊戲！想回社區，走到校門外的出口，或按「離開校園」。'
           : '走近北園國小（可進入校園）、保安宮、鎮北宮、北社尾公園或老街五金行，即可觸發溫馨社區小遊戲解鎖武器與符文！';
@@ -1052,7 +1100,7 @@
         this.els.locMeta.textContent = toCampus ? '北社尾路 168 號 ｜ 校園裡有 7 個據點' : '走出校門，回到北社尾社區地圖';
         this.els.locDesc.textContent = toCampus
           ? '彩虹階梯、旋轉溜滑梯、一畝田、稻穀埕、校史牆、屋頂太陽光電和校門口都藏在北園國小裡面。走進校園再慢慢逛，地圖就不會擠成一團！'
-          : '逛完校園了嗎？按下面的按鈕，或按 Esc，就能回到社區地圖繼續探索。';
+          : PGS.touchWording?.() ? '逛完校園了嗎？按下面的按鈕，就能回到社區地圖繼續探索。' : '逛完校園了嗎？按下面的按鈕，或按 Esc，就能回到社區地圖繼續探索。';
         this.els.locRewards.innerHTML = '';
         this.els.actionBtn.disabled = false;
         this.els.actionBtn.textContent = toCampus ? '進入北園國小校園（7 個據點）' : '離開校園，回到社區';
@@ -1108,23 +1156,30 @@
         this.setLayer(loc.portal);
         return;
       }
+      // 小遊戲（或過關畫面）還開著：不重開也不再扣。焦點留在「開始幫忙」時按 Enter 會走到這裡
+      if (this.els.mgModal && !this.els.mgModal.classList.contains('hidden')) return;
       if (!this.game.canStartExploreMiniGame()) return;
       const paidType = this.game.consumeExploreCost();
       if (!paidType) return;
 
       this.game.audio.playLevelUp();
       this.renderHeaderStats();
-      this.openMiniGame(loc);
+      this.openMiniGame(loc, paidType);
     }
 
-    openMiniGame(loc) {
+    openMiniGame(loc, paidType) {
       this.closeMiniGame();
+      this.mgCharge = paidType ? { type: paidType, played: false } : null;
+      this._refundHint();
       this.els.mgTitle.textContent = `${loc.name} — ${loc.minigameTitle}`;
-      this.els.mgHint.textContent = loc.minigameHint;
+      this.els.mgHint.textContent = (PGS.touchWording?.() && loc.minigameHintTouch) || loc.minigameHint;
       this.els.mgStage.innerHTML = '';
       this.els.mgModal.classList.remove('hidden');
 
       const onWin = () => {
+        // 過關了：不退，也不用再提示
+        this.mgCharge = null;
+        this._refundHint();
         this.game.audio.playLevelUp();
         this.grantLocationReward(loc);
       };
@@ -1176,13 +1231,41 @@
     }
 
     closeMiniGame() {
+      const wasOpen = !!this.els.mgModal && !this.els.mgModal.classList.contains('hidden');
       if (this.activeMiniGameCleanup) {
         this.activeMiniGameCleanup();
         this.activeMiniGameCleanup = null;
       }
+      // 先清掉再退，重複離開不會多退
+      const charge = this.mgCharge;
+      this.mgCharge = null;
+      if (charge && !charge.played) this.game.refundExploreCost(charge.type);
       if (this.els.mgModal) {
         this.els.mgModal.classList.add('hidden');
       }
+      // 券數、金幣、據點按鈕馬上更新
+      if (wasOpen) {
+        this.renderHeaderStats();
+        this.updateNearbyLocation(true);
+      }
+    }
+
+    // 在小遊戲裡做了第一個有效操作（或自己跑出輸贏結果）：之後離開不退
+    _played() {
+      if (!this.mgCharge || this.mgCharge.played) return;
+      this.mgCharge.played = true;
+      this._refundHint();
+    }
+
+    _refundHint() {
+      const el = this.els.mgRefund;
+      if (!el) return;
+      const charge = this.mgCharge;
+      el.textContent = !charge ? ''
+        : charge.played ? '已經開始玩，離開不會退回。'
+          : charge.type === 'free' ? '還沒開始玩，離開會退回探索券。'
+            : `還沒開始玩，離開會退回 ${this.game.getExploreCost()} 金幣。`;
+      el.classList.toggle('hidden', !charge);
     }
 
     grantLocationReward(loc) {
@@ -1281,14 +1364,15 @@
             <div class="mg-visual"></div>
             <p class="mg-question"></p>
             <div class="ma-opts"></div>
-            <p class="mg-sub" role="status" aria-live="polite">選出正確答案；也可用鍵盤 1–4 作答。</p>
+            <p class="mg-sub" role="status" aria-live="polite"><span class="for-keys">選出正確答案；也可用鍵盤 1–4 作答。</span><span class="for-touch">點一個正確答案。</span></p>
           </div>
         `;
         const visual = container.querySelector('.mg-visual');
         const prompt = container.querySelector('.mg-question');
         const choices = container.querySelector('.ma-opts');
         const feedback = container.querySelector('.mg-sub');
-        prompt.textContent = question.prompt;
+        const wrapped = PGS.setWrappedText || ((el, text) => { el.textContent = text; });
+        wrapped(prompt, question.prompt);
         if (options.renderExtra) options.renderExtra(visual, question, index);
         else visual.remove();
         question.choices.forEach((choice, choiceIndex) => {
@@ -1301,6 +1385,7 @@
           button.querySelector('span:last-child').textContent = choice;
           button.addEventListener('click', () => {
             if (finished || button.disabled) return;
+            this._played();
             if (choice === question.answer) {
               this.game.audio.playGem();
               index += 1;
@@ -1309,10 +1394,10 @@
             }
             mistakes += 1;
             if (mistakes === 1) {
-              feedback.textContent = `再試一次。提示：${question.hint}`;
+              wrapped(feedback, `再試一次。提示：${question.hint}`);
               return;
             }
-            feedback.textContent = `解法：正確答案是「${question.answer}」。${question.explanation}`;
+            wrapped(feedback, `解法：正確答案是「${question.answer}」。${question.explanation}`);
             choices.querySelectorAll('button').forEach((item) => { item.disabled = true; });
             const retry = document.createElement('button');
             retry.type = 'button';
@@ -1354,7 +1439,7 @@
       label.textContent = `秧苗總數：${question.count} 株`;
       const grid = document.createElement('div');
       grid.className = 'array-seedling-grid';
-      grid.setAttribute('aria-label', `${question.rows} 行、${question.columns} 列秧苗陣列`);
+      grid.setAttribute('aria-label', `秧苗排成 ${question.rows} 排，每排 ${question.columns} 株`);
       grid.style.gridTemplateColumns = `repeat(${question.columns}, 16px)`;
       for (let i = 0; i < question.count; i++) {
         const seedling = document.createElement('span');
@@ -1470,6 +1555,7 @@
       const startBtn = container.querySelector('.bird-start-btn');
       startBtn.addEventListener('click', () => {
         if (timeout) return;
+        this._played();
         startBtn.disabled = true;
         flockEl.classList.remove('hidden');
         flock.sightings.forEach((sighting) => {
@@ -1536,6 +1622,7 @@
       }, 950);
 
       btn.addEventListener('click', () => {
+        this._played();
         if (isGreen) {
           crossed += 1;
           this.game.audio.playGem();
@@ -1576,10 +1663,16 @@
       const beamEl = container.querySelector('#pr-beam');
       const slider = container.querySelector('#pr-slider');
       const msgEl = container.querySelector('#pr-msg');
+      // 第一次碰滑桿才開始算；不然標靶剛好在太陽下面會自己對準，學生還沒動手就不能退券
+      let started = false;
+      const begin = () => { started = true; this._played(); };
+      slider.addEventListener('pointerdown', begin);
+      slider.addEventListener('input', begin);
 
       const tick = setInterval(() => {
         const val = Number(slider.value);
         beamEl.style.left = `${val}%`;
+        if (!started) return;
         if (Math.abs(val - target) <= 6) {
           hold += 1;
           msgEl.textContent = `對準了！穩住稜鏡… (${hold}/6)`;
@@ -1646,6 +1739,7 @@
         b.className = 'st-btn';
         b.innerHTML = `<span style="font-size:22px">${item.icon}</span><span>${item.name}</span>`;
         b.addEventListener('click', () => {
+          this._played();
           if (item.id === order[step].id) {
             this.game.audio.playGem();
             step += 1;
@@ -1674,7 +1768,7 @@
 
       container.innerHTML = `
         <div class="mg-box">
-          <div class="mg-status" id="ct-status">已接住椪柑：0 / 8 顆</div>
+          <div class="mg-status" id="ct-status">按「往左」或「往右」移動竹籃，就開始接椪柑！</div>
           <div id="ct-area" class="ct-area">
             <div id="ct-basket" class="ct-basket" style="left:50%">🧺</div>
           </div>
@@ -1689,17 +1783,35 @@
       const areaEl = container.querySelector('#ct-area');
       const basketEl = container.querySelector('#ct-basket');
       let moveDir = 0;
+      // 第一次按左右才開始掉東西；不然籃子會自己接到，學生還沒動手就不能退券
+      let started = false;
+      const begin = () => {
+        if (started) return;
+        started = true;
+        this._played();
+        statusEl.textContent = '已接住椪柑：0 / 8 顆';
+      };
+      // 手把 A 和鍵盤 Enter 按按鈕只有 click、沒有 pointerdown：每按一下移動一格
+      const nudge = (e, dx) => {
+        if (e.detail) return;
+        begin();
+        basketX = Math.max(10, Math.min(90, basketX + dx));
+      };
 
       const leftBtn = container.querySelector('#ct-left');
       const rightBtn = container.querySelector('#ct-right');
-      leftBtn.addEventListener('pointerdown', () => { moveDir = -1; });
+      leftBtn.addEventListener('click', (e) => nudge(e, -10));
+      leftBtn.addEventListener('pointerdown', () => { begin(); moveDir = -1; });
       leftBtn.addEventListener('pointerup', () => { moveDir = 0; });
       leftBtn.addEventListener('pointerleave', () => { moveDir = 0; });
-      rightBtn.addEventListener('pointerdown', () => { moveDir = 1; });
+      rightBtn.addEventListener('click', (e) => nudge(e, 10));
+      rightBtn.addEventListener('pointerdown', () => { begin(); moveDir = 1; });
       rightBtn.addEventListener('pointerup', () => { moveDir = 0; });
       rightBtn.addEventListener('pointerleave', () => { moveDir = 0; });
 
       const onKey = (e) => {
+        if (!started && e.repeat) return; // 走路時按著的方向鍵不算開始玩
+        if (['ArrowLeft', 'KeyA', 'ArrowRight', 'KeyD'].includes(e.code)) begin();
         if (e.code === 'ArrowLeft' || e.code === 'KeyA') basketX = Math.max(10, basketX - 10);
         if (e.code === 'ArrowRight' || e.code === 'KeyD') basketX = Math.min(90, basketX + 10);
       };
@@ -1710,6 +1822,7 @@
           basketX = Math.max(10, Math.min(90, basketX + moveDir * 4.5));
         }
         basketEl.style.left = `${basketX}%`;
+        if (!started) return;
 
         spawnCd -= 1;
         if (spawnCd <= 0) {
@@ -1804,6 +1917,7 @@
       }, 30);
 
       btn.addEventListener('click', () => {
+        this._played();
         if (cursor >= 36 && cursor <= 64) {
           holy += 1;
           this.game.audio.playGem();
@@ -1835,7 +1949,7 @@
             <div class="dr-target">🥁</div>
             <div id="dr-note" class="dr-note" style="left:92%">●</div>
           </div>
-          <p id="dr-msg" class="mg-sub">紅點滑進左邊大鼓區時點擊「敲大鼓」（或按空白鍵）！</p>
+          <p id="dr-msg" class="mg-sub">紅點滑進左邊大鼓區時點擊「敲大鼓」<span class="for-keys">（或按空白鍵）</span>！</p>
           <button id="dr-hit-btn" class="primary-btn" type="button">🥁 咚！敲大鼓</button>
         </div>
       `;
@@ -1852,6 +1966,7 @@
       }, 35);
 
       const tryHit = () => {
+        this._played();
         if (noteX >= 8 && noteX <= 26) {
           hits += 1;
           noteX = 94;
@@ -1871,7 +1986,7 @@
       const onKey = (e) => {
         if (e.code === 'Space') {
           e.preventDefault();
-          tryHit();
+          if (!e.repeat) tryHit(); // 按著不放不算一直敲，也不會一打開就算玩過
         }
       };
 
@@ -1903,8 +2018,15 @@
     }
 
     updatePlayer(dt) {
+      // 電腦慢、一格走很多時，貼著牆角會被卡住：照路線走要拆成小步
+      if (this.moveTarget && dt > 0.02) {
+        const parts = Math.ceil(dt * 60);
+        for (let i = 0; i < parts; i++) this.updatePlayer(dt / parts);
+        return;
+      }
       let dx = 0;
       let dy = 0;
+      let stride = 105 * dt; // 每秒走 105 像素
       if (this.keys.KeyW || this.keys.ArrowUp) dy -= 1;
       if (this.keys.KeyS || this.keys.ArrowDown) dy += 1;
       if (this.keys.KeyA || this.keys.ArrowLeft) dx -= 1;
@@ -1917,10 +2039,11 @@
         dx /= len;
         dy /= len;
       } else if (this.moveTarget) {
-        const tx = this.moveTarget.x - this.player.x;
-        const ty = this.moveTarget.y - this.player.y;
+        const way = this._nextWaypoint();
+        const tx = way.x - this.player.x;
+        const ty = way.y - this.player.y;
         const dist = Math.hypot(tx, ty);
-        if (dist <= 3) {
+        if (dist <= 3 && way === this.moveTarget) {
           const portal = this.moveTarget.portal;
           this.moveTarget = null;
           // 點校園入口／出口走到了就直接換層
@@ -1931,11 +2054,12 @@
         } else {
           dx = tx / dist;
           dy = ty / dist;
+          // 轉折點要剛好踩到，超過了會切進牆角卡住
+          if (way !== this.moveTarget) stride = Math.min(stride, dist);
         }
       }
 
       if (dx !== 0 || dy !== 0) {
-        const speed = 105;
         const oldX = this.player.x;
         const oldY = this.player.y;
         const campus = this.layer === 'campus';
@@ -1944,12 +2068,12 @@
         const maxXLimit = campus ? CAMPUS.bounds.maxX : MAP_W - 14;
         const minXLimit = campus ? CAMPUS.bounds.minX : 14;
         const minYLimit = campus ? CAMPUS.bounds.minY : 16;
-        const nx = Math.max(minXLimit, Math.min(maxXLimit, oldX + dx * speed * dt));
+        const nx = Math.max(minXLimit, Math.min(maxXLimit, oldX + dx * stride));
         // 先處理 X 軸（含碰撞），再用「實際的 player.x」判斷是否在缺口內，決定 Y 的上限
         if (!this.hitsObstacle(nx, this.player.y)) this.player.x = nx;
         const inGate = campus && this.player.x >= gate.minX && this.player.x <= gate.maxX;
         const maxYLimit = campus && !inGate ? CAMPUS.bounds.maxY : MAP_H - 14;
-        const ny = Math.max(minYLimit, Math.min(maxYLimit, oldY + dy * speed * dt));
+        const ny = Math.max(minYLimit, Math.min(maxYLimit, oldY + dy * stride));
         if (!this.hitsObstacle(this.player.x, ny)) this.player.y = ny;
 
         // 從校門缺口走出校園南界：自動回社區
@@ -1973,6 +2097,101 @@
       }
 
       this.updateNearbyLocation(false);
+    }
+
+    // 直線常被房子擋住：算一條繞過建築的路，依序走過轉折點，最後一點就是目的地（社區、校園都用）
+    _nextWaypoint() {
+      if (this._routeFor !== this.moveTarget) {
+        this._routeFor = this.moveTarget;
+        this._route = this._planRoute(this.player, this.moveTarget);
+      }
+      const route = this._route;
+      while (route.length > 1 && Math.hypot(route[0].x - this.player.x, route[0].y - this.player.y) <= 0.5) route.shift();
+      return route[0];
+    }
+
+    _planRoute(from, target) {
+      const campus = this.layer === 'campus';
+      const b = CAMPUS.bounds;
+      const gate = CAMPUS.gateGap;
+      const free = (x, y, radius) => {
+        if (!campus) {
+          return x >= 14 && x <= MAP_W - 14 && y >= 16 && y <= MAP_H - 14
+            && !PGS.ExploreQuest.isBlocked(x, y, this.buildingColliders, radius);
+        }
+        const inside = x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY;
+        const inGate = x >= gate.minX && x <= gate.maxX && y > b.maxY && y <= MAP_H - 14;
+        return (inside || inGate) && !PGS.ExploreQuest.isBlocked(x, y, CAMPUS.colliders, radius);
+      };
+      const clear = (a, c) => {
+        const steps = Math.max(1, Math.ceil(Math.hypot(c.x - a.x, c.y - a.y) / 2));
+        for (let i = 1; i <= steps; i++) {
+          const x = a.x + ((c.x - a.x) * i) / steps;
+          const y = a.y + ((c.y - a.y) * i) / steps;
+          // 路上和牆多留一點距離；起點、終點本來就在牆邊時放寬
+          const byEnd = Math.min(Math.hypot(x - from.x, y - from.y), Math.hypot(x - target.x, y - target.y)) < 10;
+          if (!free(x, y, byEnd ? 3 : 5)) return false;
+        }
+        return true;
+      };
+      if (clear(from, target)) return [target];
+
+      // 4 像素一格的廣度優先搜尋；走不到的目的地就走到離它最近的格子
+      const step = 4;
+      const cols = Math.ceil(MAP_W / step);
+      const rows = Math.ceil(MAP_H / step);
+      const at = (i) => ({ x: (i % cols) * step, y: Math.floor(i / cols) * step });
+      const prev = new Int32Array(cols * rows).fill(-2);
+      const near = (p) => {
+        let best = -1;
+        let bestD = Infinity;
+        const cx = Math.round(p.x / step);
+        const cy = Math.round(p.y / step);
+        for (let y = cy - 2; y <= cy + 2; y++) {
+          for (let x = cx - 2; x <= cx + 2; x++) {
+            if (x < 0 || y < 0 || x >= cols || y >= rows || !free(x * step, y * step, 3)) continue;
+            const d = Math.hypot(x * step - p.x, y * step - p.y);
+            if (d < bestD) { bestD = d; best = y * cols + x; }
+          }
+        }
+        return best;
+      };
+      const start = near(from);
+      if (start < 0) return [target];
+      const queue = [start];
+      prev[start] = -1;
+      let goal = start;
+      let goalD = Infinity;
+      for (let head = 0; head < queue.length; head++) {
+        const i = queue[head];
+        const c = at(i);
+        const d = Math.hypot(c.x - target.x, c.y - target.y);
+        if (d < goalD) { goalD = d; goal = i; }
+        if (d <= step) break;
+        for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+          const nx = (i % cols) + ox;
+          const ny = Math.floor(i / cols) + oy;
+          if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+          const next = ny * cols + nx;
+          if (prev[next] !== -2 || !free(nx * step, ny * step, Math.min(d, Math.hypot(c.x - from.x, c.y - from.y)) < 10 ? 3 : 5)) continue;
+          prev[next] = i;
+          queue.push(next);
+        }
+      }
+      const cells = [];
+      for (let i = goal; i !== -1; i = prev[i]) cells.unshift(at(i));
+      cells.push(target);
+      // 拉直：看得到更遠的轉折點就跳過中間的格子
+      const route = [];
+      let here = from;
+      for (let i = 0; i < cells.length;) {
+        let far = i;
+        for (let j = cells.length - 1; j > i; j--) if (clear(here, cells[j])) { far = j; break; }
+        route.push(cells[far]);
+        here = cells[far];
+        i = far + 1;
+      }
+      return route;
     }
 
     _pointInPoly(x, y, poly) {
@@ -2421,7 +2640,7 @@
       const gate = LOCATIONS.find((loc) => loc.id === 'beiyuan_gate');
       if (gate) {
         const gx = gate.x;
-        const gy = gate.y + 8;
+        const gy = gate.y + 2;
         ctx.fillStyle = 'rgba(18,14,28,0.35)';
         ctx.fillRect(gx - 12, gy + 1, 26, 3);
         ctx.fillStyle = '#d9c8a2';
@@ -2443,14 +2662,24 @@
       spots.sort((a, c) => a.y - c.y);
       for (const s of spots) this._drawTree(ctx, s.x, s.y, s.seed);
       this.farmSpots = farmSpots;
+      this.treeSpots = spots;
 
       // 5. 真實 OSM 路名標籤（綠底路牌）
-      ctx.font = 'bold 9px sans-serif';
       // 記下路牌佔用的矩形（地圖座標），據點名稱牌會避開它們，免得「路名」和「據點名」疊在一起。
-      this.roadLabelRects = [];
-      for (const lb of mapData.roadLabels || []) {
+      this.roadLabelRects = this._paintRoadLabels(ctx);
+      this.communityRoadLabelRects = this.roadLabelRects;
+
+      this.setupAmbient(mapData);
+      return off;
+    }
+
+    // 路名牌；回傳每塊佔用的矩形
+    _paintRoadLabels(ctx) {
+      ctx.font = 'bold 9px sans-serif';
+      const rects = [];
+      for (const lb of PGS.BeisheweiMapData?.roadLabels || []) {
         const tw = ctx.measureText(lb.n).width;
-        this.roadLabelRects.push({ x: lb.x - tw / 2 - 3, y: lb.y - 7, w: tw + 6, h: 12 });
+        rects.push({ x: lb.x - tw / 2 - 3, y: lb.y - 7, w: tw + 6, h: 12 });
         ctx.fillStyle = '#16382f';
         ctx.fillRect(lb.x - tw / 2 - 3, lb.y - 7, tw + 6, 12);
         ctx.fillStyle = '#e6d9a8';
@@ -2459,10 +2688,7 @@
         ctx.fillStyle = '#ffffff';
         ctx.fillText(lb.n, lb.x - tw / 2, lb.y + 3);
       }
-      this.communityRoadLabelRects = this.roadLabelRects;
-
-      this.setupAmbient(mapData);
-      return off;
+      return rects;
     }
 
     // ===== 裝飾性小生物：白鷺鷥在稻田散步、居民沿道路來回走、一隻白鷺鷥飛過 =====
@@ -2631,6 +2857,49 @@
       }
     }
 
+    // 跑道形（中間直線、兩端半圓）
+    _fillStadium(ctx, T, inset, color) {
+      const s = T.rx - T.cap;
+      this._fillEllipse(ctx, T.cx - s, T.cy, T.cap - inset, T.ry - inset, color);
+      this._fillEllipse(ctx, T.cx + s, T.cy, T.cap - inset, T.ry - inset, color);
+      ctx.fillStyle = color;
+      ctx.fillRect(T.cx - s, T.cy - T.ry + inset, s * 2, (T.ry - inset) * 2 + 1);
+    }
+
+    // 2.5D 斜向建築：多邊形逐層往上疊
+    _drawPolyBlock(ctx, points, h, o) {
+      const fill = (dx, dy, color) => {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        points.forEach(([x, y], i) => (i ? ctx.lineTo(x + dx, y + dy) : ctx.moveTo(x + dx, y + dy)));
+        ctx.closePath();
+        ctx.fill();
+      };
+      fill(Math.round(h * 0.4), Math.round(h * 0.35), 'rgba(18,14,28,0.38)');
+      for (let z = 0; z < h; z++) fill(0, -z, z === 3 || z === 7 ? '#7fb0d4' : o.wall);
+      fill(0, -h, o.roof);
+      ctx.strokeStyle = o.edge || '#3f2f2a';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y - h) : ctx.moveTo(x, y - h)));
+      ctx.closePath();
+      ctx.stroke();
+    }
+
+    // 屋頂太陽光電板
+    _drawSolar(ctx, x0, y0, x1, y1) {
+      for (let y = y0; y + 5 <= y1; y += 6) {
+        for (let x = x0; x + 8 <= x1; x += 9) {
+          ctx.fillStyle = '#2a5fa8';
+          ctx.fillRect(x, y, 8, 5);
+          ctx.fillStyle = '#8fc4f0';
+          ctx.fillRect(x, y, 8, 1);
+          ctx.fillStyle = '#3f7fcb';
+          ctx.fillRect(x + 3, y, 1, 5);
+        }
+      }
+    }
+
     // 2.5D 方塊：地面影子、正面牆（可帶窗戶）、屋頂與屋簷線；footprint 為 (x0,y0)-(x1,y1)，高度 h
     _drawBlock(ctx, x0, y0, x1, y1, h, o) {
       const w = x1 - x0;
@@ -2677,129 +2946,213 @@
       rect(0, 334, MAP_W, 1, '#262a33');
       for (let x = 6; x < MAP_W; x += 22) rect(x, 342, 10, 1, '#f4f0dc');
 
-      // 2. 鋪面：川堂前廣場、中軸大道、往沙坑／稻穀埕／操場／校史牆的小路
-      paved(100, 72, 380, 98);
-      paved(226, 98, 254, 324);
-      paved(130, 190, 226, 204);
-      paved(150, 258, 166, 278);
-      paved(254, 166, 316, 178);
-      paved(254, 250, 330, 268);
+      const B = CAMPUS_BUILDINGS;
+      // 2. 鋪面：大門內的紅磚廣場、穿堂、校舍之間的走道
+      const brick = (x0, y0, x1, y1) => {
+        rect(x0 - 1, y0 - 1, x1 - x0 + 2, y1 - y0 + 2, '#8f6355');
+        rect(x0, y0, x1 - x0, y1 - y0, '#bd8b78');
+        for (let y = y0; y < y1; y += 4) {
+          for (let x = x0 + ((y - y0) / 4 & 1) * 4; x < x1; x += 8) rect(x, y, 3, 1, '#a97765');
+        }
+      };
+      brick(108, 242, 164, 314);
+      brick(CAMPUS.gateGap.minX, 314, CAMPUS.gateGap.maxX, 324);
+      brick(30, 290, 108, 298);
+      paved(110, 196, 122, 242);
+      paved(60, 196, 276, 210);
+      paved(146, 130, 164, 196);
+      paved(280, 176, 298, 238);
+      paved(328, 128, 366, 162);
+      paved(420, 152, 430, 214);
+      paved(330, 202, 430, 212);
+      paved(298, 238, 350, 248);
+      paved(164, 246, 282, 254);
 
-      // 3. 操場：紅色跑道＋草地＋白線
+      // 3. 操場（校園最北邊）：紅色跑道＋草地＋白線，南側一條直線跑道
       const T = CAMPUS_TRACK;
-      this._fillEllipse(ctx, T.cx, T.cy, T.rx, T.ry, '#b4563f');
-      this._fillEllipse(ctx, T.cx, T.cy, T.rx - 7, T.ry - 7, '#f1e8d2');
-      this._fillEllipse(ctx, T.cx, T.cy, T.rx - 8, T.ry - 8, '#b4563f');
-      this._fillEllipse(ctx, T.cx, T.cy, T.rx - 15, T.ry - 15, '#f1e8d2');
-      this._fillEllipse(ctx, T.cx, T.cy, T.rx - 16, T.ry - 16, '#63a84c');
-      rect(T.cx, T.cy - T.ry + 16, 1, (T.ry - 16) * 2, 'rgba(255,255,255,0.55)');
+      const trackRed = '#b4563f';
+      const line = '#f1e8d2';
+      rect(22, 106, 330, 20, trackRed);
+      this._fillStadium(ctx, T, 0, trackRed);
+      for (let k = 1; k < 4; k++) rect(22, 106 + k * 5, 330, 1, 'rgba(241,232,210,0.7)');
+      this._fillStadium(ctx, T, 5, line);
+      this._fillStadium(ctx, T, 6, trackRed);
+      this._fillStadium(ctx, T, 11, line);
+      this._fillStadium(ctx, T, 12, '#63a84c');
+      rect(T.cx, T.cy - T.ry + 12, 1, (T.ry - 12) * 2, 'rgba(255,255,255,0.55)');
       ctx.font = 'bold 9px sans-serif';
-      ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      ctx.fillStyle = 'rgba(255,255,255,0.8)';
       ctx.fillText('操場', T.cx - 9, T.cy + 3);
 
-      // 4. 籃球場
-      rect(146, 112, 66, 60, '#c98a4c');
-      ctx.strokeStyle = '#f6efd8';
+      // 4. 籃球場（跑道東側，綠底紅磚色禁區）
+      rect(318, 58, 40, 62, '#5fae9b');
+      ctx.strokeStyle = line;
       ctx.lineWidth = 1;
-      ctx.strokeRect(150.5, 116.5, 57, 51);
-      rect(150, 141, 58, 1, '#f6efd8');
-      this._fillEllipse(ctx, 179, 142, 7, 7, '#f6efd8');
-      this._fillEllipse(ctx, 179, 142, 6, 6, '#c98a4c');
-      rect(173, 112, 12, 2, '#503d5e');
-      rect(173, 170, 12, 2, '#503d5e');
+      ctx.strokeRect(320.5, 60.5, 35, 57);
+      rect(330, 61, 16, 13, '#c4694e');
+      rect(330, 104, 16, 13, '#c4694e');
+      rect(321, 89, 35, 1, line);
+      this._fillEllipse(ctx, 338, 89, 6, 6, line);
+      this._fillEllipse(ctx, 338, 89, 5, 5, '#c4694e');
+      rect(333, 58, 10, 2, '#503d5e');
+      rect(333, 118, 10, 2, '#503d5e');
 
-      // 5. 彩虹階梯（6 階彩色梯級，兩側有扶手）
+      // 5. 益昌樓東側的小球場與白色遮棚
+      rect(292, 206, 40, 22, '#4f9a72');
+      rect(296, 210, 12, 14, '#d99a72');
+      rect(316, 210, 12, 14, '#d99a72');
+      ctx.strokeStyle = line;
+      ctx.strokeRect(293.5, 207.5, 37, 19);
+      ctx.fillStyle = 'rgba(18,14,28,0.25)';
+      ctx.beginPath();
+      ctx.moveTo(290, 202); ctx.lineTo(346, 188); ctx.lineTo(346, 234); ctx.lineTo(334, 230); ctx.lineTo(334, 205); ctx.lineTo(290, 206);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#e9e2d3';
+      ctx.beginPath();
+      ctx.moveTo(288, 198); ctx.lineTo(344, 182); ctx.lineTo(344, 230); ctx.lineTo(332, 226); ctx.lineTo(332, 204); ctx.lineTo(288, 204);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#a9997a';
+      ctx.stroke();
+
+      // 6. 一畝田（益昌樓東邊、體育館南邊）：灌水的秧田＋田埂
+      rect(362, 160, 56, 38, '#c4a468');
+      rect(364, 162, 52, 34, '#7fa7a0');
+      for (let y = 163; y < 195; y += 5) {
+        const row = ((y - 163) / 5) | 0;
+        rect(364, y + 3, 52, 1, '#a5c9c0');
+        for (let x = 366 + (row & 1 ? 2 : 0); x < 415; x += 5) {
+          rect(x, y, 1, 3, '#5f9a2e');
+          rect(x + 1, y - 1, 1, 3, '#a9d85a');
+          rect(x + 2, y, 1, 3, '#5f9a2e');
+        }
+      }
+
+      // 7. 稻穀埕：田邊的半露天棚架與曬穀蓆
+      rect(328, 158, 28, 22, '#e3c88a');
+      for (let y = 158; y < 180; y += 6) for (let x = 328 + ((y / 6) & 1) * 6; x < 356; x += 12) rect(x, y, Math.min(6, 356 - x), Math.min(6, 180 - y), '#d9bb78');
+      rect(330, 170, 9, 7, '#eacb77');
+      rect(345, 170, 9, 7, '#eacb77');
+      rect(330, 170, 9, 1, '#fff0a8');
+      rect(345, 170, 9, 1, '#fff0a8');
+
+      // 8. 停車場（田的南邊）
+      rect(352, 216, 54, 40, '#8b8d92');
+      ['#f2f2f2', '#d8d8dc', '#f2f2f2', '#5a6474', '#f2f2f2'].forEach((car, i) => {
+        rect(384, 219 + i * 7, 16, 5, car);
+        rect(388, 220 + i * 7, 7, 3, '#4a5668');
+        rect(382, 225 + i * 7, 20, 1, 'rgba(255,255,255,0.5)');
+      });
+
+      // 9. 大門右手邊的草地：調色盤與彩色鉛筆
+      this._fillEllipse(ctx, 184, 284, 13, 6, '#c9c2b4');
+      this._fillEllipse(ctx, 184, 283, 13, 6, '#f6f2e6');
+      [['#e8483c', -8, 0], ['#f4c23c', -4, 3], ['#5ab85c', 5, 3], ['#4a8ae0', 8, -1]].forEach(([color, ox, oy]) => rect(183 + ox, 282 + oy, 3, 2, color));
+      [['#2fa79a', 178, 266], ['#f4c23c', 182, 263], ['#e0566f', 186, 261], ['#3b3b4a', 190, 265]].forEach(([color, px, py]) => {
+        rect(px, py + 3, 2, 283 - py - 3, color);
+        rect(px, py, 2, 3, '#f0d8a8');
+      });
+
+      // 10. 白沙坑（東南斜棟南端）
+      rect(204, 279, 34, 25, '#a9997a');
+      rect(206, 281, 30, 21, '#f3ead0');
+      for (let k = 0; k < 26; k++) rect(207 + Math.floor(hash2(k, 5) * 28), 282 + Math.floor(hash2(k, 7) * 19), 1, 1, '#d8c690');
+
+      // 11. 彩虹階梯（南棟和東南斜棟之間）：6 階彩色梯級，兩側有扶手
       const rainbow = ['#ed6a5a', '#f4a942', '#f4df5e', '#73c980', '#65bce8', '#b77bdb'];
-      rect(40, 61, 66, 33, 'rgba(18,14,28,0.3)');
+      rect(280, 233, 30, 19, 'rgba(18,14,28,0.3)');
       rainbow.forEach((color, i) => {
-        rect(40, 62 + i * 5, 64, 5, color);
-        rect(40, 62 + i * 5, 64, 1, 'rgba(255,255,255,0.35)');
-        rect(40, 66 + i * 5, 64, 1, 'rgba(0,0,0,0.2)');
+        rect(280, 231 + i * 3, 27, 3, color);
+        rect(280, 231 + i * 3, 27, 1, 'rgba(255,255,255,0.35)');
       });
-      rect(38, 62, 2, 30, '#8a6a48');
-      rect(104, 62, 2, 30, '#8a6a48');
+      rect(278, 229, 2, 21, '#8d929c');
+      rect(307, 229, 2, 21, '#8d929c');
 
-      // 6. 沙坑（木框＋白沙）與旋轉溜滑梯的滑道
-      rect(83, 177, 59, 41, '#8a6a48');
-      rect(85, 179, 55, 37, '#f1e2b0');
-      for (let k = 0; k < 40; k++) rect(86 + Math.floor(hash2(k, 5) * 52), 180 + Math.floor(hash2(k, 7) * 34), 1, 1, '#d8c690');
-      this._pxLine(ctx, 76, 150, 98, 158, 5, '#f28bff');
-      this._pxLine(ctx, 98, 158, 90, 168, 5, '#f28bff');
-      this._pxLine(ctx, 90, 168, 106, 180, 5, '#f28bff');
-      this._pxLine(ctx, 76, 149, 98, 157, 2, '#ffd0ff');
-      this._pxLine(ctx, 98, 157, 90, 167, 2, '#ffd0ff');
-      this._pxLine(ctx, 90, 167, 106, 179, 2, '#ffd0ff');
-
-      // 7. 一畝田（水稻田＋田埂）
-      rect(27, 237, 124, 68, '#c4a468');
-      rect(29, 239, 120, 64, '#a9c04c');
-      for (let y = 240; y < 302; y += 6) {
-        const row = ((y - 240) / 6) | 0;
-        rect(29, y, 120, 3, row & 1 ? '#98b340' : '#b6cc5a');
-        for (let x = 31 + (row & 1 ? 2 : 0); x < 148; x += 5) {
-          rect(x, y + 1, 2, 2, '#6f9a2e');
-          rect(x, y, 1, 1, '#e0ee8a');
-        }
-      }
-      rect(29, 261, 120, 10, '#d9c28a');
-      rect(29, 261, 120, 1, '#e6cf94');
-
-      // 8. 稻穀埕地面與曬穀蓆
-      rect(163, 239, 56, 50, '#a9997a');
-      rect(164, 252, 54, 36, '#e3c88a');
-      for (let y = 252; y < 288; y += 6) for (let x = 164 + ((y / 6) & 1) * 6; x < 218; x += 12) rect(x, y, 6, 6, '#d9bb78');
-      for (const mx of [170, 188, 204]) {
-        rect(mx, 274, 12, 10, '#eacb77');
-        rect(mx, 274, 12, 1, '#fff0a8');
-        for (let k = 0; k < 6; k++) rect(mx + 1 + ((k * 5) % 10), 276 + ((k * 3) % 7), 1, 1, '#c79a3a');
-      }
-
-      // 9. 2.5D 建築與牆（由後往前）：教學大樓（屋頂有光電板）、稻穀埕後牆、校史牆、溜滑梯塔、警衛室
-      this._drawBlock(ctx, 110, 42, 370, 72, 14, { wall: '#e8d8b0', roof: '#cf5f45', edge: '#3f2f2a', windows: true });
-      rect(228, 62, 24, 10, '#503d5e');
-      rect(230, 64, 20, 8, '#7fb0d4');
-      rect(239, 64, 2, 8, '#503d5e');
-      // 屋頂太陽光電板
-      rect(252, 31, 112, 25, '#5b4a40');
-      for (let y = 32; y < 55; y += 6) {
-        for (let x = 254; x < 362; x += 9) {
-          rect(x, y, 8, 5, '#2a5fa8');
-          rect(x, y, 8, 1, '#8fc4f0');
-          rect(x + 3, y, 1, 5, '#3f7fcb');
-        }
-      }
-      this._drawBlock(ctx, 164, 240, 218, 252, 10, { wall: '#d8c08a', roof: '#a8584a', edge: '#3f2f2a', windows: true, windowColor: '#503d5e' });
-      this._drawBlock(ctx, 270, 232, 350, 242, 10, { wall: '#efe2c6', roof: '#a8584a', edge: '#3f2f2a' });
-      const timeline = ['#ed6a5a', '#f4a942', '#f4df5e', '#73c980', '#65bce8', '#b77bdb', '#ffb76e'];
+      // 12. 2.5D 建築（由後往前畫）；座標都取自 CAMPUS_BUILDINGS
+      const block = (b, h, o) => this._drawBlock(ctx, b.minX, b.minY, b.maxX, b.maxY, h, o);
+      const grey = { wall: '#d9d6cc', roof: '#a9aeb2', edge: '#3f4248', windows: true };
+      block(B.gym, 14, { wall: '#b9c0b4', roof: '#8f9c8e', edge: '#3f4a44' });
+      this._drawSolar(ctx, 406, 85, 438, 130);
+      block(B.stage, 10, { wall: '#c9c4b8', roof: '#8d8a86', edge: '#4a4744' });
+      this._fillEllipse(ctx, 190, 131, 12, 6, '#5f5b58');
+      this._fillEllipse(ctx, 190, 130, 12, 6, '#8d8a86');
+      block(B.northWest, 12, grey);
+      this._drawSolar(ctx, 52, 134, 141, 153);
+      block(B.northWestWing, 10, grey);
+      this._drawSolar(ctx, 28, 162, 57, 181);
+      block(B.yichang, 14, { wall: '#e8743a', roof: '#a9aeb2', edge: '#4a3a34', windows: true });
+      this._drawSolar(ctx, 206, 138, 296, 157);
+      rect(298, 137, 27, 20, '#e6dfd0');
+      rect(298, 158, 28, 14, '#c9c6bd');
+      rect(304, 162, 14, 10, '#d9622c');
+      // 益昌樓通往南棟的天橋（二樓高，地面仍可通行）
+      rect(266, 176, 12, 26, 'rgba(18,14,28,0.3)');
+      rect(262, 172, 12, 28, '#8b7f74');
+      rect(262, 172, 1, 28, '#4a3f3a');
+      rect(273, 172, 1, 28, '#4a3f3a');
+      for (let y = 175; y < 200; y += 4) rect(263, y, 10, 1, '#a2968a');
+      block(B.historyWall, 9, { wall: '#efe2c6', roof: '#a8584a', edge: '#3f2f2a' });
+      const timeline = ['#ed6a5a', '#f4a942', '#f4df5e', '#73c980', '#65bce8', '#b77bdb'];
       timeline.forEach((color, i) => {
-        rect(274 + i * 10, 234, 8, 6, color);
-        rect(274 + i * 10, 234, 8, 1, 'rgba(255,255,255,0.45)');
+        rect(64 + i * 7, 175, 5, 5, color);
+        rect(64 + i * 7, 175, 5, 1, 'rgba(255,255,255,0.45)');
       });
-      this._drawBlock(ctx, 54, 148, 78, 170, 22, { wall: '#f4efe0', roof: '#f28bff', edge: '#6a2f7a', windows: true });
-      this._drawBlock(ctx, 266, 292, 290, 310, 10, { wall: '#d9c8a2', roof: '#cf5f45', edge: '#3f2f2a', windows: true });
+      const main = { wall: '#f1ead8', roof: '#b7bab8', edge: '#3f2f2a', windows: true };
+      for (const b of [B.mainWest, B.mainEast]) {
+        block(b, 16, main);
+        this._drawSolar(ctx, b.minX + 2, b.minY - 15, b.maxX - 1, b.maxY - 25);
+        this._drawSolar(ctx, b.minX + 2, b.minY - 2, b.maxX - 1, b.maxY - 16);
+        rect(b.minX + 1, b.maxY - 9, b.maxX - b.minX - 2, 2, '#c4683c');
+      }
+      block(B.carShed, 6, { wall: '#c9b0a0', roof: '#b5483e', edge: '#5a2a26' });
+      this._drawPolyBlock(ctx, B.southEast.p.slice(0, -1), 12, { wall: '#d3d3cc', roof: '#a9aeb2', edge: '#3f4248' });
+      for (let k = 0; k < 7; k++) {
+        const sx = 302 - k * 8;
+        const sy = 249 + k * 5;
+        this._pxLine(ctx, sx, sy, sx + 16, sy + 6, 4, '#2a5fa8');
+        this._pxLine(ctx, sx, sy - 1, sx + 16, sy + 5, 1, '#8fc4f0');
+      }
+      block(B.hall, 13, { wall: '#efe0c4', roof: '#9aa0a4', edge: '#4a3f3a', windows: true });
+      this._drawSolar(ctx, 68, 247, 103, 272);
 
-      // 10. 圍牆（南側留校門缺口）、校門柱與橫樑、校名牌
-      const wall = { wall: '#c9785c', roof: '#e2a98a', edge: '#6a3f30' };
-      for (const col of CAMPUS.colliders.slice(5)) this._drawBlock(ctx, col.minX, col.minY, col.maxX, col.maxY, 4, wall);
-      this._drawBlock(ctx, 212, 306, 222, 322, 14, { wall: '#d9c8a2', roof: '#c4533a', edge: '#6a3f30' });
-      this._drawBlock(ctx, 258, 306, 268, 322, 14, { wall: '#d9c8a2', roof: '#c4533a', edge: '#6a3f30' });
-      rect(222, 304, 36, 3, '#8a6a48');
-      rect(222, 304, 36, 1, '#c4a468');
-      rect(172, 308, 2, 8, '#8a6a48');
-      rect(204, 308, 2, 8, '#8a6a48');
-      rect(168, 296, 42, 13, '#16382f');
-      rect(168, 296, 42, 1, '#e6d9a8');
-      rect(168, 308, 42, 1, '#e6d9a8');
+      // 13. 溜滑梯：兩層樓高的藍綠旋轉滑道，旁邊是磨石滑梯
+      block(B.slideTower, 20, { wall: '#c9c2b4', roof: '#d8574a', edge: '#4a3f3a' });
+      const tube = [[238, 252], [229, 257], [226, 265], [231, 272], [226, 280], [218, 286]];
+      for (let i = 0; i + 1 < tube.length; i++) {
+        this._pxLine(ctx, tube[i][0], tube[i][1], tube[i + 1][0], tube[i + 1][1], 5, i & 1 ? '#2f9c8f' : '#4a55d8');
+        this._pxLine(ctx, tube[i][0], tube[i][1] - 1, tube[i + 1][0], tube[i + 1][1] - 1, 2, i & 1 ? '#7fdccb' : '#98a0ff');
+      }
+      this._pxLine(ctx, 243, 276, 233, 292, 4, '#b8b0a2');
+      this._pxLine(ctx, 243, 275, 233, 291, 1, '#e6dfd0');
+
+      // 14. 稻穀埕棚架的屋頂與紅柱
+      for (const px of [328, 341, 354]) rect(px, 152, 2, 12, '#7a3a2e');
+      rect(326, 146, 32, 8, '#6b6f70');
+      rect(326, 146, 32, 1, '#9ba0a0');
+      rect(326, 153, 32, 1, '#3f4248');
+
+      // 15. 警衛室、圍牆（南側留大門缺口）、門柱與校名牌
+      block(B.guard, 9, { wall: '#e0c48c', roof: '#6fae8c', edge: '#3f4a3a', windows: true });
+      const wall = { wall: '#b9b4a8', roof: '#d6d0c2', edge: '#5f5a50' };
+      for (const col of CAMPUS_WALLS) this._drawBlock(ctx, col.minX, col.minY, col.maxX, col.maxY, 4, wall);
+      const pillar = { wall: '#4a9ad0', roof: '#8fd0c0', edge: '#2f4a5a' };
+      const gate = CAMPUS.gateGap;
+      this._drawBlock(ctx, gate.minX - 10, 306, gate.minX, 322, 16, { wall: '#b9b4a8', roof: '#d6d0c2', edge: '#5f5a50' });
+      this._drawBlock(ctx, gate.maxX, 306, gate.maxX + 10, 322, 16, pillar);
+      rect(160, 306, 2, 10, '#8a6a48');
+      rect(196, 306, 2, 10, '#8a6a48');
+      rect(157, 297, 44, 13, '#16382f');
+      rect(157, 297, 44, 1, '#e6d9a8');
+      rect(157, 309, 44, 1, '#e6d9a8');
       ctx.font = 'bold 9px sans-serif';
       ctx.fillStyle = '#ffffff';
-      ctx.fillText('北園國小', 173, 306);
+      ctx.fillText('北園國小', 161, 307);
 
-      // 11. 旗桿（旗面在動畫層）與行道樹（由上往下畫）
-      rect(262, 124, 2, 28, '#8a6a48');
-      rect(260, 150, 6, 3, '#6b6860');
-      const trees = [[34, 50], [60, 44], [90, 48], [400, 50], [430, 44], [448, 62], [30, 128], [32, 156], [36, 200],
-        [128, 112], [130, 150], [276, 120], [284, 150], [330, 108], [290, 210], [158, 310], [310, 304], [340, 298],
-        [380, 302], [420, 298], [452, 302], [345, 284], [400, 264], [440, 256], [452, 232]];
+      // 16. 旗桿（旗面在動畫層）與樹（由上往下畫）
+      rect(CAMPUS_FLAG.x, CAMPUS_FLAG.y, 2, 24, '#8a6a48');
+      rect(CAMPUS_FLAG.x - 4, CAMPUS_FLAG.y + 23, 10, 3, '#d6d0c2');
+      const trees = CAMPUS_TREES.slice();
       trees.sort((a, b) => a[1] - b[1]);
       trees.forEach(([tx, ty], i) => this._drawTree(ctx, tx, ty, i * 7 + 3));
 
@@ -2807,15 +3160,206 @@
       return c;
     }
 
+    // 操場上第 i 位同學在時間 t 的位置
+    _campusKid(i, t) {
+      const T = CAMPUS_TRACK;
+      const a = t * (0.5 + i * 0.07) + i * 2.1;
+      const lane = 4 + i * 4;
+      const straight = Math.max(-1, Math.min(1, Math.cos(a) * 2)) * (T.rx - T.cap);
+      return { x: T.cx + straight + Math.cos(a) * (T.cap - lane), y: T.cy + Math.sin(a) * (T.ry - lane) };
+    }
+
+    // 立體畫面（explore-art.js、explore-campus.js）：第一次打開探索畫面時分批準備，整頁只做一次。
+    // 還沒好或失敗回傳 null，照舊畫法畫
+    _still() {
+      if (this._stillQuery === undefined) this._stillQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+      return !!this._stillQuery?.matches;
+    }
+    // 舊平面圖上用的藍色角色（跟立體圖同一套精靈圖）；拿不到回 null
+    _flatHero(inCampus) {
+      const art = PGS.ExploreArt;
+      if (!art?.heroNow || !PGS.SpriteBake || !PGS.SpriteView || this._heroBroken) return null;
+      try {
+        const me = this._heroActor();
+        const size = inCampus ? 1 : 0.74;
+        return { me, size, sheet: art.heroNow(size, me.dir) };
+      } catch (error) {
+        this._heroBroken = true;
+        console.warn('探索地圖的角色圖做不出來，改用簡單小人', error);
+        return null;
+      }
+    }
+    _drawFlatHero({ me, size, sheet }) {
+      const ctx = this.ctx;
+      const k = 1 / PGS.ExploreArt.ART;
+      const x = Math.round(me.x / k) * k, y = Math.round(me.y / k) * k;
+      ctx.fillStyle = 'rgba(16, 10, 36, 0.4)';
+      ctx.beginPath();
+      ctx.ellipse(x, y, 4.5 * size, 2 * size, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.drawImage(sheet.canvas, me.frame * sheet.cellW, sheet.dirs.indexOf(me.dir) * sheet.cellH, sheet.cellW, sheet.cellH,
+        x - sheet.anchorX * k, y - sheet.anchorY * k, sheet.cellW * k, sheet.cellH * k);
+    }
+    _keepFrame() {
+      const canvas = this.els.canvas;
+      if (!this._fadeCanvas) this._fadeCanvas = document.createElement('canvas');
+      this._fadeCanvas.width = canvas.width;
+      this._fadeCanvas.height = canvas.height;
+      this._fadeCanvas.getContext('2d').drawImage(canvas, 0, 0);
+      this._fadeStart = performance.now();
+    }
+    _drawFade() {
+      if (!this._fadeStart) return;
+      const left = 1 - (performance.now() - this._fadeStart) / FADE_MS;
+      if (left <= 0) {
+        this._fadeStart = 0;
+        this._fadeCanvas = null;
+        return;
+      }
+      const ctx = this.ctx, canvas = this.els.canvas;
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = left;
+      ctx.drawImage(this._fadeCanvas, 0, 0, canvas.width, canvas.height);
+      ctx.restore();
+    }
+    // 什麼時候準備立體地圖、一批做多少。回 null = 先停。
+    // 探索開著：正在看的那張全速；另一張等它好了才慢慢做。
+    // 探索沒開：只在首頁和裝備頁閒置時小批做；戰鬥中、按了開始、戰鬥畫面還在佈置時都停
+    _artPace(layer) {
+      if (this.isOpen) {
+        if (this.layer === layer) return { budget: 24, gap: 0 };
+        const viewed = this.layer === 'campus' ? this._campusState : this._townState;
+        return viewed && (viewed.done || viewed.failed) ? { budget: 10, gap: 20 } : null;
+      }
+      const game = this.game;
+      if (!game) return { budget: 24, gap: 0 }; // 沒有遊戲主體就沒有要讓的對象
+      const state = game.stateName;
+      if ((state && state !== 'menu' && state !== 'gear') || this.ui?.preparing) return null;
+      if (game.renderer?.stageReady?.(game.selectedStageId) === false) return null;
+      return { budget: 10, gap: 6 };
+    }
+    _wakeArt() {
+      this._townState?.wake?.();
+      this._campusState?.wake?.();
+    }
+    _campusArt() {
+      const campus = PGS.ExploreCampus;
+      if (!campus || !PGS.ExploreArt || !PGS.SpriteBake || !this.ctx) return null;
+      const state = campus.load({
+        mapW: MAP_W, mapH: MAP_H, buildings: CAMPUS_BUILDINGS, walls: CAMPUS_WALLS, gate: GATE_GAP,
+        track: CAMPUS_TRACK, flag: CAMPUS_FLAG, trees: CAMPUS_TREES,
+      }, () => this._artPace('campus'));
+      this._campusState = state;
+      return state.ready && !state.failed ? state : null;
+    }
+
+    // 社區地圖的立體畫面（explore-town.js），規則同校園
+    _townArt() {
+      const town = PGS.ExploreTown;
+      if (!town || !PGS.ExploreArt || !PGS.SpriteBake || !this.ctx) return null;
+      if (!this._townState) {
+        const data = PGS.BeisheweiMapData;
+        if (!data || !this.treeSpots || !this.buildingColliders) return null;
+        const kindOf = new Map((data.buildings || []).map((b) => [b.p, b.k]));
+        const gate = LOCATIONS.find((loc) => loc.id === 'beiyuan_gate');
+        this._townState = town.load({
+          mapW: MAP_W, mapH: MAP_H, data, trees: this.treeSpots, gate: gate && { x: gate.x, y: gate.y },
+          buildings: this.buildingColliders.map((c) => ({ ...c, kind: kindOf.get(c.p) })),
+        }, () => this._artPace('community'), () => this._campusArt());
+      }
+      return this._townState.ready && !this._townState.failed ? this._townState : null;
+    }
+
+    _townActors() {
+      const view = PGS.SpriteView;
+      const t = this.animTime;
+      this._npcFacing = this._npcFacing || new Map();
+      return {
+        hero: this._heroActor(),
+        people: (this.npcs || []).map((n, i) => {
+          const last = this._npcFacing.get(n) || { x: n.x, y: n.y, dir: 2 };
+          const dx = n.x - last.x, dy = n.y - last.y;
+          if (Math.hypot(dx, dy) > 0.01) last.dir = view.dir8(dx * 1000, dy * 1000, last.dir);
+          last.x = n.x;
+          last.y = n.y;
+          this._npcFacing.set(n, last);
+          return { x: n.x, y: n.y, dir: last.dir, frame: view.walkFrame(true, t * 6 + i * 2) };
+        }),
+        egrets: (this.egrets || []).map((e) => ({
+          x: e.x, y: e.y, dir: e.dir >= 0 ? 0 : 4,
+          frame: e.wait > 0 ? (Math.sin(t * 7 + Math.round(e.x)) > 0.2 ? 3 : 0) : 1 + (Math.floor(t * 5) & 1),
+        })),
+        flyer: this.flyer && { x: this.flyer.x, y: this.flyer.y + Math.sin(this.flyer.phase * 0.5) * 2 + 6, frame: Math.floor(this.flyer.phase) & 1 },
+        water: Math.floor(t / 0.5) & 1,
+      };
+    }
+
+    // 地圖之上、角色之下：飛鳥的影子、路牌、校園範圍
+    _drawTownUnder(ctx, k, ox, oy) {
+      ctx.setTransform(k, 0, 0, k, -ox, -oy);
+      const f = this.flyer;
+      if (f) {
+        ctx.fillStyle = 'rgba(18,14,28,0.28)';
+        ctx.fillRect(Math.round(f.x) - 3, Math.round(f.y) + 14, 8, 2);
+      }
+      this._paintRoadLabels(ctx);
+      this.drawCampusZone(ctx, 1 / Math.sqrt(this.cam.zoom));
+    }
+
+    // 立體畫面用螢幕的實際點數畫（文字更清楚）；其他情況維持原本的 480×350。回傳地圖一個單位是幾點
+    _fitCanvas(sharp) {
+      const canvas = this.els.canvas;
+      let w = MAP_W;
+      if (sharp && canvas.clientWidth > 0) w = Math.round(canvas.clientWidth * (window.devicePixelRatio || 1));
+      const h = Math.round((w * MAP_H) / MAP_W);
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      return w / MAP_W;
+    }
+
+    // 立體畫面的主角：朝向看最近移動的方向，停下維持原方向
+    _heroActor() {
+      const view = PGS.SpriteView;
+      const p = this.player;
+      const last = this._artLast;
+      if (!last || Math.hypot(p.x - last.x, p.y - last.y) > 20) {
+        this._artDir = { up: 6, down: 2, left: 4, right: 0 }[p.dir];
+      } else if (Math.hypot(p.x - last.x, p.y - last.y) > 0.01) {
+        this._artDir = view.dir8((p.x - last.x) * 1000, (p.y - last.y) * 1000, this._artDir);
+      }
+      this._artLast = { x: p.x, y: p.y };
+      const still = this._still();
+      return {
+        x: p.x, y: p.y, dir: this._artDir, frame: view.walkFrame(p.walkTimer > 0, p.walkTimer * 0.8),
+        lift: still ? 0 : Math.round(Math.abs(Math.sin(this.animTime * 3)) * 4),
+      };
+    }
+
+    _campusActors() {
+      const view = PGS.SpriteView;
+      const t = this.animTime;
+      return {
+        hero: this._heroActor(),
+        kids: [0, 1, 2].map((i) => {
+          const a = this._campusKid(i, t);
+          const b = this._campusKid(i, t + 0.02);
+          return { x: a.x, y: a.y, dir: view.dir8((b.x - a.x) * 1000, (b.y - a.y) * 1000, null), frame: view.walkFrame(true, t * 7 + i) };
+        }),
+        wave: Math.round(Math.sin(t * 5)),
+      };
+    }
+
     // 校園層的小動畫：操場跑步的同學、旗桿上飄動的旗
     drawCampusLife(ctx) {
       const t = this.animTime;
-      const T = CAMPUS_TRACK;
       const shirts = ['#e05a4a', '#4a8ae0', '#e0b84a'];
       shirts.forEach((shirt, i) => {
-        const a = t * (0.5 + i * 0.07) + i * 2.1;
-        const x = Math.round(T.cx + Math.cos(a) * (T.rx - 4 - i * 4));
-        const y = Math.round(T.cy + Math.sin(a) * (T.ry - 4 - i * 4));
+        const at = this._campusKid(i, t);
+        const x = Math.round(at.x);
+        const y = Math.round(at.y);
         const step = Math.floor(t * 8 + i) & 1;
         ctx.fillStyle = 'rgba(18,14,28,0.35)';
         ctx.fillRect(x - 3, y + 1, 7, 2);
@@ -2831,8 +3375,8 @@
       });
       const wave = Math.round(Math.sin(t * 5));
       ctx.fillStyle = '#e8483c';
-      ctx.fillRect(264, 124, 8, 5);
-      ctx.fillRect(272, 125 + wave, 3, 3);
+      ctx.fillRect(CAMPUS_FLAG.x + 2, CAMPUS_FLAG.y, 8, 5);
+      ctx.fillRect(CAMPUS_FLAG.x + 10, CAMPUS_FLAG.y + 1 + wave, 3, 3);
     }
 
     // 社區地圖上的北園國小：高亮校園範圍（淡黃底＋流動虛線框）
@@ -3008,6 +3552,15 @@
       }
     }
 
+    // ＋／－按鈕：主角放在畫面中間（到地圖邊緣照邊界限制），之後鏡頭繼續跟著
+    zoomOnHero(nextZoom) {
+      this.cam.zoom = Math.max(this.cam.minZoom, Math.min(this.cam.maxZoom, nextZoom));
+      this.cam.x = this.player.x;
+      this.cam.y = this.player.y;
+      this.cam.followPlayer = true;
+      this.clampCamera();
+    }
+
     zoomAt(nextZoom, sx, sy) {
       const clamped = Math.max(this.cam.minZoom, Math.min(this.cam.maxZoom, nextZoom));
       const worldBefore = this.screenToWorld(sx, sy);
@@ -3028,16 +3581,45 @@
         this.clampCamera();
       }
 
-      ctx.clearRect(0, 0, MAP_W, MAP_H);
+      const inCampus = this.layer === 'campus';
+      let art = inCampus ? this._campusArt() : this._townArt();
+      // 社區整批準備好，接著在背景準備校園
+      if (!inCampus && this._townState && (this._townState.done || this._townState.failed)) this._campusArt();
+      // 剛才畫的是舊平面圖、現在換立體圖：留一份舊畫面做短暫淡入（減少動態時直接換）
+      if (art && this._flatShown === this.layer && !this._still()) this._keepFrame();
+      // 立體圖還沒好：藍色角色圖可以用就畫它（畫布照裝置解析度，換圖時大小不變）
+      let hero = art ? null : this._flatHero(inCampus);
+      let scale = this._fitCanvas(!!(art || hero));
+      let cam = this.cam;
+      let drawn = null;
+      if (art) {
+        try {
+          const { width, height } = this.els.canvas;
+          drawn = inCampus
+            ? PGS.ExploreCampus.draw(ctx, width, height, this.cam, this._campusActors(), CAMPUS_FLAG)
+            : PGS.ExploreTown.draw(ctx, width, height, this.cam, this._townActors(), (c, k, ox, oy) => this._drawTownUnder(c, k, ox, oy));
+          cam = { x: drawn.x, y: drawn.y, zoom: this.cam.zoom };
+        } catch (error) {
+          console.warn('探索地圖的立體畫面畫失敗，改用舊畫法', error);
+          art.failed = true;
+          art = null;
+          hero = this._flatHero(inCampus);
+          scale = this._fitCanvas(!!hero);
+        }
+      }
+      this._flatShown = art ? null : this.layer;
+      if (!art) ctx.clearRect(0, 0, this.els.canvas.width, this.els.canvas.height);
       ctx.save();
+      if (art || hero) ctx.setTransform(scale, 0, 0, scale, 0, 0);
       ctx.imageSmoothingEnabled = false;
       ctx.translate(MAP_W / 2, MAP_H / 2);
-      ctx.scale(this.cam.zoom, this.cam.zoom);
-      ctx.translate(-this.cam.x, -this.cam.y);
+      ctx.scale(cam.zoom, cam.zoom);
+      ctx.translate(-cam.x, -cam.y);
 
       // 地面兩幀（稻浪、水流）每 0.5 秒切換，其上疊道路／建築／樹木的預繪層
-      const inCampus = this.layer === 'campus';
-      if (inCampus) {
+      if (art) {
+        // 立體地圖和同學上面已經畫好，這裡接著畫標記和文字，最後疊主角
+      } else if (inCampus) {
         // 校園層：整張校園地圖是程式繪製、預先畫在離屏畫布
         if (this.campusCanvas) {
           ctx.drawImage(this.campusCanvas, 0, 0);
@@ -3061,8 +3643,8 @@
 
       // 9. 裝飾小生物與據點標記（社區層：校園範圍高亮＋小生物；校園層：操場跑步的同學）
       if (inCampus) {
-        this.drawCampusLife(ctx);
-      } else {
+        if (!art) this.drawCampusLife(ctx);
+      } else if (!art) {
         this.drawCampusZone(ctx, invScale);
         this.drawAmbient(ctx);
       }
@@ -3077,7 +3659,19 @@
         ctx.stroke();
       }
 
-      // 11. 主角像素小人
+      // 11. 主角像素小人（立體畫面用精靈圖，同樣疊在最上面）
+      if (drawn) {
+        ctx.restore();
+        drawn.hero();
+        this._drawFade();
+        return;
+      }
+      if (hero) {
+        this._drawFlatHero(hero);
+        ctx.restore();
+        return;
+      }
+      // 角色圖做不出來（瀏覽器不支援）才用這個簡單小人
       const px = Math.round(this.player.x);
       const py = Math.round(this.player.y);
       const bob = Math.sin(this.player.walkTimer) * 1.5;
@@ -3111,6 +3705,7 @@
   CommunityExplore.LOCATIONS = LOCATIONS;
   // F9：分區顯示用的資料與小工具（測試共用）
   CommunityExplore.CAMPUS = CAMPUS;
+  CommunityExplore.CAMPUS_BUILDINGS = CAMPUS_BUILDINGS;
   CommunityExplore.PORTALS = PORTALS;
   CommunityExplore.CAMPUS_ZONE = CAMPUS_ZONE;
   CommunityExplore.CAMPUS_TRACK = CAMPUS_TRACK;

@@ -10,6 +10,82 @@
     return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
   }
 
+  // 手指操作時（而且沒接手把）操作說明改用觸控的說法；判斷沿用虛擬搖桿的顯示條件
+  function touchWording() {
+    const classes = global.document?.body?.classList;
+    return !!classes?.contains?.('touch-ui') && !classes.contains('pad-ui');
+  }
+
+  // 題目與解說：結尾至少 3 個字或數字綁在一起換行（標點、空格、運算符號不算），
+  // 避免最後一兩個字單獨掉到下一行。算式整串當一塊換行，不從中間斷開。文字內容不變
+  const KEEP_WORDS = 3;
+  const WORD_CHAR = /[\p{L}\p{N}]/u;
+  // 算式是用運算符號串起來的數字，數字可以帶單位和括號
+  const NUMBER = String.raw`\d+(?:\.\d+)?(?:\/\d+)?%?`;
+  const UNIT = String.raw`\s?(?:平方公分|公分|公斤|公克|公里|毫升|公升|小時|分鐘|元|株|隻|顆|行|列|組|個|包|把|度|歲|年|本|枝|張|次|天|瓶|杯)`;
+  const OPERAND = String.raw`[（(]*(?:${NUMBER}(?:${UNIT}(?:\s?${NUMBER}${UNIT})*)?|[？□])[）)]*`;
+  const STEP = String.raw`\s*[+−－＋×÷=＝<>＜＞□]\s*${OPERAND}`;
+  const CLOSING = String.raw`[。，、；：！？」』）]*`;
+  const FORMULA = new RegExp(String.raw`[「『]*${OPERAND}(?:${STEP})+${CLOSING}`, 'g');
+  const FORMULA_STEP = new RegExp(`${STEP}${CLOSING}`, 'g');
+
+  function setWrappedText(el, text) {
+    const value = String(text);
+    el.textContent = value;
+    const doc = el.ownerDocument;
+    if (!doc?.createElement) return;
+    const span = (className, content) => {
+      const node = doc.createElement('span');
+      node.className = className;
+      if (content) node.textContent = content;
+      return node;
+    };
+    const plain = (content) => (doc.createTextNode ? doc.createTextNode(content) : span('', content));
+
+    const formulas = [...value.matchAll(FORMULA)];
+    const last = formulas[formulas.length - 1];
+    let rest = last ? value.slice(last.index + last[0].length) : value;
+    // 最後一個算式後面只剩一兩個字，就黏在算式上
+    const suffix = last && Array.from(rest).filter((c) => WORD_CHAR.test(c)).length < KEEP_WORDS ? rest : '';
+    if (suffix) rest = '';
+    const chars = Array.from(rest);
+    let start = chars.length;
+    for (let words = 0; start > 0 && words < KEEP_WORDS;) if (WORD_CHAR.test(chars[--start])) words++;
+    if (!last && start <= 0) return;
+    const head = chars.slice(0, start).join('');
+    const tail = rest && span('nowrap', chars.slice(start).join(''));
+    if (!last) {
+      el.textContent = head;
+      el.appendChild(tail);
+      return;
+    }
+
+    el.textContent = value.slice(0, formulas[0].index);
+    formulas.forEach((match, i) => {
+      // 比一行還長的算式只能在各段之間換行，也就是運算符號前
+      const steps = match[0].match(FORMULA_STEP);
+      const chunks = [match[0].slice(0, match[0].length - steps.join('').length), ...steps];
+      if (match === last) chunks[chunks.length - 1] += suffix;
+      const box = span('formula');
+      for (const chunk of chunks) {
+        const body = chunk.trimStart();
+        if (body !== chunk) box.appendChild(plain(chunk.slice(0, chunk.length - body.length)));
+        box.appendChild(span('nowrap', body));
+      }
+      el.appendChild(box);
+      if (match !== last) el.appendChild(plain(value.slice(match.index + match[0].length, formulas[i + 1].index)));
+    });
+    if (tail) {
+      el.appendChild(plain(head));
+      el.appendChild(tail);
+    }
+  }
+  PGS.touchWording = touchWording;
+  PGS.setWrappedText = setWrappedText;
+
+  // 「準備中」畫面要寫的地點
+  const PREPARING_PLACE = { meadow: '稻香田野', ruins: '廟埕夜市', temple: '星空水圳' };
+
   function writeSaveForUI(game) {
     try {
       global.localStorage.setItem('pgs_save_v1', JSON.stringify(game.save));
@@ -69,7 +145,40 @@
     ctx.fillText('MATH  SURVIVOR  SHOOTER', 120, 35);
   }
 
+  // 像素風鎖頭（未解鎖的武器卡與符文鈕用）
+  const LOCK_ICON = '<svg class="lock-icon" viewBox="0 0 8 8" aria-hidden="true"><path fill-rule="evenodd" d="M2 0h4v1h1v3h1v4H0V4h1V1h1zM3 1v1H2v2h4V2H5V1z"/></svg>';
+
   class GameUI {
+    // 按開始／再來一場：場景圖還沒準備好就先顯示「準備中」，好了才開局（通常在選單停留時就準備好了）。
+    // 準備失敗也一定收起畫面、照樣開局（畫面退回原本的平面畫法）
+    startWhenReady(game) {
+      if (this.preparing) return;
+      const go = () => {
+        this.els.hud.classList.remove('hidden');
+        game.startRun(game.selectedStarter);
+      };
+      const renderer = game.renderer;
+      if (renderer?.stageReady?.(game.selectedStageId) !== false) {
+        go();
+        return;
+      }
+      this.preparing = true;
+      const stageId = game.selectedStageId;
+      const overlay = document.getElementById('preparing-overlay');
+      const note = document.getElementById('preparing-note');
+      if (note) note.textContent = `正在佈置${PREPARING_PLACE[stageId] || '場景'}，馬上就好。`;
+      overlay.classList.remove('hidden');
+      return new Promise((resolve) => resolve(renderer.prepareStage(stageId)))
+        .catch((error) => console.error('場景準備失敗，改用平面畫面開局', error))
+        .then(() => {
+          this.preparing = false;
+          overlay.classList.add('hidden');
+          // 等的時候換了關卡：改等新選的那一關
+          if (game.selectedStageId !== stageId) return this.startWhenReady(game);
+          go();
+        });
+    }
+
     constructor(iconDataUrls, runeDataUrls, gearDataUrls) {
       this.iconDataUrls = iconDataUrls;
       this.runeDataUrls = runeDataUrls || {};
@@ -125,6 +234,8 @@
         mathChoiceList: document.getElementById('math-choice-list'),
 
         menuOverlay: document.getElementById('menu-overlay'),
+        menuScroll: document.getElementById('menu-scroll'),
+        menuPick: document.getElementById('menu-pick'),
         stageGrid: document.getElementById('stage-grid'),
         catTabs: document.getElementById('cat-tabs'),
         starterGrid: document.getElementById('starter-grid'),
@@ -174,6 +285,12 @@
 
         pauseOverlay: document.getElementById('pause-overlay'),
         pauseStats: document.getElementById('pause-stats'),
+        pauseVolume: document.getElementById('pause-volume'),
+        pauseVolumeValue: document.getElementById('pause-volume-value'),
+        pauseShake: document.getElementById('pause-shake'),
+        pauseDamageNumbers: document.getElementById('pause-damage-numbers'),
+        mathActionTimer: document.getElementById('math-action-timer'),
+        mathContinueBtn: document.getElementById('math-continue-btn'),
         pauseWeapons: document.getElementById('pause-weapons'),
         resumeBtn: document.getElementById('resume-btn'),
         pauseHomeBtn: document.getElementById('pause-home-btn'),
@@ -214,15 +331,27 @@
 
       if (this.els.damageNumbersSetting) {
         this.els.damageNumbersSetting.addEventListener('change', () => {
-          game.showDamageNumbers = this.els.damageNumbersSetting.checked;
-          game.save.showDamageNumbers = game.showDamageNumbers;
-          writeSaveForUI(game);
+          this.setDamageNumbers(game, this.els.damageNumbersSetting.checked);
         });
       }
+      this.els.pauseDamageNumbers?.addEventListener('change', () => {
+        this.setDamageNumbers(game, this.els.pauseDamageNumbers.checked);
+      });
+      this.els.pauseShake?.addEventListener('change', () => {
+        game.save.screenShake = this.els.pauseShake.checked;
+        writeSaveForUI(game);
+      });
+      this.els.pauseVolume?.addEventListener('input', () => {
+        const percent = Number(this.els.pauseVolume.value);
+        game.save.audioVolume = percent / 100;
+        game.audio.setVolume?.(game.save.audioVolume);
+        if (this.els.pauseVolumeValue) this.els.pauseVolumeValue.textContent = String(percent);
+        writeSaveForUI(game);
+      });
+      this.els.mathContinueBtn?.addEventListener('click', () => game.continueAfterExplanation());
 
       this.els.muteBtn.addEventListener('click', () => {
-        const muted = game.audio.toggleMute();
-        this.els.muteBtn.textContent = muted ? '音效: 關' : '音效: 開';
+        this.setMuteState(game.audio.toggleMute());
       });
 
       if (this.els.pauseBtn) {
@@ -243,13 +372,12 @@
 
       this.els.startBtn.addEventListener('click', () => {
         this.els.menuOverlay.classList.add('hidden');
-        this.els.hud.classList.remove('hidden');
-        game.startRun(game.selectedStarter);
+        this.startWhenReady(game);
       });
 
       this.els.retryBtn.addEventListener('click', () => {
         this.els.gameoverOverlay.classList.add('hidden');
-        game.startRun(game.selectedStarter);
+        this.startWhenReady(game);
       });
 
       this.els.backMenuBtn.addEventListener('click', () => {
@@ -303,7 +431,49 @@
       });
 
       this._bindJoystick(game);
+      this._initJoystickVisibility();
       this.renderMenu(game);
+    }
+
+    // 主選單和暫停畫面是同一個設定，兩個勾選框要一起改
+    setDamageNumbers(game, on) {
+      game.showDamageNumbers = on;
+      game.save.showDamageNumbers = on;
+      writeSaveForUI(game);
+      if (this.els.damageNumbersSetting) this.els.damageNumbersSetting.checked = on;
+      if (this.els.pauseDamageNumbers) this.els.pauseDamageNumbers.checked = on;
+    }
+
+    // 圖示鈕沒有文字，狀態要靠 aria-pressed（CSS 依它換圖示）和名稱一起更新
+    setMuteState(muted) {
+      const label = muted ? '聲音關著，按一下打開' : '聲音開著，按一下靜音';
+      this.els.muteBtn.setAttribute('aria-pressed', String(muted));
+      this.els.muteBtn.setAttribute('aria-label', label);
+      this.els.muteBtn.title = label;
+    }
+
+    // 虛擬搖桿預設藏起來：以手指為主的裝置直接顯示，其他裝置（例如有觸控螢幕的筆電）第一次真的摸到螢幕才顯示
+    _initJoystickVisibility() {
+      const mark = (name, on) => global.document?.body?.classList?.[on ? 'add' : 'remove'](name);
+      const show = () => {
+        this.els.joyZone.classList.remove('hidden');
+        mark('touch-ui', true);
+      };
+      if (global.addEventListener) {
+        global.addEventListener('gamepadconnected', () => mark('pad-ui', true));
+        global.addEventListener('gamepaddisconnected', () => mark('pad-ui', false));
+      }
+      if (global.matchMedia && global.matchMedia('(pointer: coarse)').matches) {
+        show();
+        return;
+      }
+      if (!global.addEventListener) return;
+      const onPointerDown = (e) => {
+        if (e.pointerType !== 'touch') return;
+        global.removeEventListener('pointerdown', onPointerDown, true);
+        show();
+      };
+      global.addEventListener('pointerdown', onPointerDown, true);
     }
 
     _bindJoystick(game) {
@@ -350,6 +520,13 @@
     }
 
     renderMenu(game) {
+      // 整份清單會重建，先記住捲到哪裡
+      const scrollTop = this.els.menuScroll ? this.els.menuScroll.scrollTop : 0;
+      if (this.els.menuPick) {
+        const stage = PGS.Gear.STAGES.find((st) => st.id === game.selectedStageId) || PGS.Gear.STAGES[0];
+        const weapon = PGS.Weapons.DEFS[game.selectedStarter];
+        this.els.menuPick.textContent = `${stage.name}｜武器：${weapon ? weapon.name : '尚未選擇'}`;
+      }
       this.els.metaGold.textContent = `金幣：${game.save.gold}`;
       this.els.metaBest.textContent = `最佳生存：${formatTime(game.save.bestTime)} ｜ 最高擊殺：${game.save.bestKills}`;
       if (this.els.openExploreBtn) {
@@ -376,6 +553,7 @@
         `;
         card.addEventListener('click', () => {
           game.selectedStageId = st.id;
+          game.renderer?.warmStage?.(st.id);
           this.renderMenu(game);
         });
         this.els.stageGrid.appendChild(card);
@@ -409,13 +587,12 @@
         const card = document.createElement('button');
         card.type = 'button';
         card.disabled = !unlocked;
-        card.className = `starter-card${game.selectedStarter === id && unlocked ? ' selected' : ''}`;
-        if (!unlocked) card.style.opacity = '0.48';
+        card.className = `starter-card${game.selectedStarter === id && unlocked ? ' selected' : ''}${unlocked ? '' : ' locked'}`;
         card.innerHTML = `
           <div class="starter-head">
             <img src="${this.iconDataUrls[id]}" alt="${def.name}" class="pixel-icon" />
             <div>
-              <div class="starter-name">${def.name}${unlocked ? '' : ' 🔒'}</div>
+              <div class="starter-name">${def.name}${unlocked ? '' : ` ${LOCK_ICON}`}</div>
             <div class="starter-tag">${unlocked ? def.tag : `未解鎖｜${def.unlockHint || '社區探索新據點'}`}</div>
             </div>
           </div>
@@ -448,12 +625,14 @@
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.disabled = !unlocked;
-        btn.className = `rune-btn${game.selectedStarterRune === rId && unlocked ? ' selected' : ''}`;
-        if (!unlocked) btn.style.opacity = '0.48';
+        btn.className = `rune-btn${game.selectedStarterRune === rId && unlocked ? ' selected' : ''}${unlocked ? '' : ' locked'}`;
         btn.title = unlocked ? rDef.desc : `${rDef.desc}（未解鎖：${rDef.unlockHint || '社區探索解鎖'}）`;
         btn.innerHTML = `
           <img src="${this.runeDataUrls[rId]}" alt="${rDef.name}" class="rune-mini-icon" />
-          <span>${rDef.short}｜${rDef.name.replace('之符文', '').replace('符文', '')}${unlocked ? '' : ' 🔒'}</span>
+          <span class="rune-text">
+            <span>${rDef.short}｜${rDef.name.replace('之符文', '').replace('符文', '')}${unlocked ? '' : ` ${LOCK_ICON}`}</span>
+            ${unlocked ? '' : `<span class="unlock-hint">${rDef.unlockHint || '社區探索解鎖'}</span>`}
+          </span>
         `;
         if (unlocked) {
           btn.addEventListener('click', () => {
@@ -489,6 +668,7 @@
         this.els.upgradeList.appendChild(btn);
       }
       this.renderMathSettings(game);
+      if (this.els.menuScroll) this.els.menuScroll.scrollTop = scrollTop;
     }
 
     renderMathSettings(game) {
@@ -891,9 +1071,21 @@
       this.els.goldText.textContent = `金幣 +${game.runGold}`;
 
       if (this.els.mathComboHud) {
-        this.els.mathComboHud.classList.toggle('hidden', game.stateName === 'menu' || game.stateName === 'gameover');
-        if (this.els.mathComboCount) this.els.mathComboCount.textContent = String(game.mathCombo || 0);
-        if (this.els.mathComboBonus) this.els.mathComboBonus.textContent = `｜本局加成 +${Math.round((game.comboDamageBonus || 0) * 100)}%`;
+        const combo = game.mathCombo || 0;
+        const bonus = Math.round((game.comboDamageBonus || 0) * 100);
+        // 連擊歸零後加成還留著，要只顯示加成讓學生知道它還在；沒有加成時不寫「+0%」
+        const nothingToShow = combo <= 0 && bonus <= 0;
+        this.els.mathComboHud.classList.toggle('hidden', nothingToShow || game.stateName === 'menu' || game.stateName === 'gameover');
+        this.els.mathComboHud.classList.toggle('bonus-only', combo <= 0);
+        const bonusText = bonus > 0 ? `本局攻擊加成 +${bonus}%` : '';
+        this.els.mathComboHud.title = combo > 0
+          ? [`連續第一次就答對 ${combo} 題`, bonusText].filter(Boolean).join('；')
+          : bonusText;
+        if (this.els.mathComboCount) this.els.mathComboCount.textContent = String(combo);
+        if (this.els.mathComboBonus) {
+          this.els.mathComboBonus.textContent = bonus > 0 ? `攻擊加成 +${bonus}%` : '';
+          this.els.mathComboBonus.classList?.toggle('hidden', bonus <= 0);
+        }
       }
       this.updateBossHud(game);
 
@@ -913,14 +1105,14 @@
         .map((w) => {
           const def = w.def;
           const primeInfo = w.id === 'prime_rifle'
-            ? `<div class="w-sub">序 ${w.shotCount || 0}｜下個質數 ${PGS.Weapons.nextPrimeAfter(w.shotCount || 0)}</div>`
+            ? `<div class="w-sub"><span class="w-wide">序 ${w.shotCount || 0}｜</span>下個質數 ${PGS.Weapons.nextPrimeAfter(w.shotCount || 0)}</div>`
             : w.id === 'solar_laser'
               ? `<div class="w-sub">蓄能 ${Math.min(3, Math.floor(w.solarCharge || 0))}/3</div>`
               : '';
           const runeHtml = (w.runes || [])
             .map((rId) => {
               const rDef = PGS.Runes.DEFS[rId];
-              return `<span class="rune-pill" style="background:${rDef.cssColor}">${rDef.short}</span>`;
+              return `<span class="rune-pill" style="background:${rDef.cssColor}" role="img" aria-label="${rDef.name}" title="${rDef.name}">${rDef.short}</span>`;
             })
             .join('');
           const resonanceHtml = (game.getWeaponResonances ? game.getWeaponResonances(w) : [])
@@ -965,6 +1157,8 @@
             <div class="choice-desc">${c.desc}</div>
           </div>
         `;
+        const desc = card.querySelector?.('.choice-desc');
+        if (desc) setWrappedText(desc, c.desc);
         card.addEventListener('click', () => this.onPickChoice(idx));
         this.els.choiceList.appendChild(card);
       });
@@ -1058,14 +1252,23 @@
 
     showMathQuestion(question, paused, timeLeft, kind = 'normal') {
       if (this.els.mathQuizHeading) this.els.mathQuizHeading.textContent = kind === 'boss' ? '頭目算式閘門' : '算式閘門';
-      this.els.mathQuizPrompt.textContent = question.prompt;
+      setWrappedText(this.els.mathQuizPrompt, question.prompt);
       this.els.mathQuizFeedback.textContent = '';
-      this.els.mathQuizBanner.classList.remove('hidden');
+      // 出題前剛跳出的提示（頭目出場、護盾恢復）搬進題目框，不留在下方蓋住踏板
+      const toast = this.els.mathToast;
+      if (!paused && toast && !toast.classList.contains('hidden') && toast.textContent) {
+        global.clearTimeout(this.mathToastTimer);
+        this.showBannerNotice(toast.textContent);
+      }
+      // 暫停作答時內容都在視窗裡，後面重複的題目框收起來
+      this.els.mathQuizBanner.classList.toggle('hidden', paused);
+      this.els.mathActionTimer?.classList.toggle('hidden', !paused);
+      this.els.mathContinueBtn?.classList.add('hidden');
       this.updateMathTimer(timeLeft);
       if (paused) {
         this.els.mathActionTitle.textContent = kind === 'boss' ? '頭目算式閘門：選一個答案' : '算式閘門：選一個答案';
-        this.els.mathActionPrompt.textContent = question.prompt;
-        this.els.mathActionMessage.textContent = '按 1–4、手把方向鍵，或點擊選答案。';
+        setWrappedText(this.els.mathActionPrompt, question.prompt);
+        this.els.mathActionMessage.textContent = touchWording() ? '點一個答案。' : '按 1–4、手把方向鍵，或點擊選答案。';
         this.renderMathChoices(question, (index) => this.game.answerMathChoice(index));
         this.els.mathActionOverlay.classList.remove('hidden');
       } else {
@@ -1074,35 +1277,39 @@
     }
 
     showMathHint(hint, paused, disabledIndex) {
-      this.els.mathQuizFeedback.textContent = hint;
+      const message = `答錯了！${hint}`;
+      setWrappedText(this.els.mathQuizFeedback, message);
       if (paused) {
-        this.els.mathActionMessage.textContent = hint;
+        setWrappedText(this.els.mathActionMessage, message);
         const buttons = this.els.mathChoiceList.querySelectorAll('.math-answer-option');
         if (buttons[disabledIndex]) buttons[disabledIndex].disabled = true;
       }
     }
 
-    showMathExplanation(question, paused, reason) {
+    showMathExplanation(question, reason, note = '') {
       const answer = question.choices[question.answerIndex];
-      const lead = reason === 'time' ? '時間到了。' : '再試一次後，來看看解法。';
-      const message = `${lead}正確答案是「${answer}」。${question.explanation}`;
-      this.els.mathQuizFeedback.textContent = message;
-      this.els.mathQuizTime.textContent = '解說 3 秒';
-      if (paused) {
-        this.els.mathActionTitle.textContent = '看解說，再繼續';
-        this.els.mathActionPrompt.textContent = question.prompt;
-        this.els.mathActionMessage.textContent = message;
-        this.els.mathChoiceList.innerHTML = '';
-        this.els.mathActionOverlay.classList.remove('hidden');
-      }
+      // 答錯兩次時 note 已經說了爆炸和扣血，後面直接接正解
+      const lead = reason === 'time' ? '時間到了。' : note ? '' : '答錯兩次了。';
+      const message = `${note}${lead}正確答案是「${answer}」。${question.explanation}`;
+      this.els.mathQuizBanner.classList.add('hidden');
+      this.els.mathActionTimer?.classList.add('hidden');
+      this.els.mathActionTitle.textContent = '看解說，再繼續';
+      setWrappedText(this.els.mathActionPrompt, question.prompt);
+      setWrappedText(this.els.mathActionMessage, message);
+      this.els.mathChoiceList.innerHTML = '';
+      this.els.mathContinueBtn?.classList.remove('hidden');
+      this.els.mathActionOverlay.classList.remove('hidden');
     }
 
     showMathReward(question) {
-      this.els.mathQuizPrompt.textContent = question.prompt;
-      this.els.mathQuizFeedback.textContent = `答對了！${question.explanation}`;
+      this.els.mathQuizBanner.classList.add('hidden');
+      this.els.mathActionTimer?.classList.add('hidden');
+      this.els.mathContinueBtn?.classList.add('hidden');
+      setWrappedText(this.els.mathQuizPrompt, question.prompt);
+      setWrappedText(this.els.mathQuizFeedback, `答對了！${question.explanation}`);
       this.els.mathActionTitle.textContent = '答對了！選一份獎勵';
-      this.els.mathActionPrompt.textContent = question.prompt;
-      this.els.mathActionMessage.textContent = `正確答案：${question.choices[question.answerIndex]}。${question.explanation}`;
+      setWrappedText(this.els.mathActionPrompt, question.prompt);
+      setWrappedText(this.els.mathActionMessage, `正確答案：${question.choices[question.answerIndex]}。${question.explanation}`);
       this.els.mathChoiceList.innerHTML = '';
       const rewards = [
         ['恢復生命', '回復最大生命值的 30%'],
@@ -1146,16 +1353,31 @@
       this.els.bossName.textContent = boss.bossName || game.boss?.name || '關卡頭目';
       const hpPct = Math.max(0, Math.min(100, (boss.hp / Math.max(1, boss.maxHp)) * 100));
       this.els.bossHpFill.style.width = `${hpPct}%`;
-      this.els.bossShieldStatus.textContent = boss.shielded
-        ? '算式護盾：啟動'
-        : `護盾破裂：${Math.ceil(boss.shieldTimer || 0)} 秒`;
+      const shieldSeconds = Math.ceil(boss.shieldTimer || 0);
+      this.els.bossShieldStatus.textContent = boss.shielded ? '護盾中' : `破盾 ${shieldSeconds} 秒`;
+      this.els.bossShieldStatus.title = boss.shielded
+        ? '算式護盾啟動中：答對頭目算式閘門才能打破'
+        : `算式護盾已破裂：還有 ${shieldSeconds} 秒可以攻擊`;
     }
 
     updateMathTimer(seconds) {
-      this.els.mathQuizTime.textContent = `剩餘 ${Math.ceil(seconds)} 秒`;
+      const left = Math.ceil(seconds);
+      this.els.mathQuizTime.textContent = `剩餘 ${left} 秒`;
+      const timer = this.els.mathActionTimer;
+      if (!timer) return;
+      timer.textContent = `剩餘 ${left} 秒`;
+      timer.classList.toggle('is-urgent', left <= 5);
+    }
+
+    // 答錯扣血時把血條框起來，看完解說（hideMathAction）才拿掉
+    markHpHit() {
+      this.els.hpFill?.parentElement?.classList.add('hp-hit');
     }
 
     hideMathAction() {
+      this.els.hpFill?.parentElement?.classList.remove('hp-hit');
+      this.els.mathActionTimer?.classList.add('hidden');
+      this.els.mathContinueBtn?.classList.add('hidden');
       this.els.mathActionOverlay.classList.add('hidden');
       this.els.mathChoiceList.innerHTML = '';
     }
@@ -1175,7 +1397,8 @@
 
     updateHarvestTask(task) {
       if (!task || !task.rule) return;
-      this.els.mathHarvestRule.textContent = `${task.rule.label}｜剩 ${Math.ceil(task.timer)} 秒`;
+      // 用不斷行空白，窄螢幕換行時「剩 N 秒」整段一起換，不會只掉一個「秒」字
+      this.els.mathHarvestRule.textContent = `${task.rule.label}｜剩\u00a0${Math.ceil(task.timer)}\u00a0秒`;
       this.els.mathHarvestCount.textContent = `${task.collected} / 5`;
     }
 
@@ -1186,16 +1409,32 @@
     showMathToast(message) {
       if (!this.els.mathToast) return;
       global.clearTimeout(this.mathToastTimer);
-      this.els.mathToast.textContent = message;
+      // 走踏板作答時，浮在下方的提示框會蓋到踏板和數字牌：改寫在題目框的訊息列
+      if (this.game?.mathMode === 'world-question') {
+        this.showBannerNotice(message);
+        return;
+      }
+      setWrappedText(this.els.mathToast, message);
       this.els.mathToast.classList.remove('hidden');
       this.mathToastTimer = global.setTimeout(() => this.els.mathToast.classList.add('hidden'), 2600);
     }
 
+    // 題目框訊息列上的提示，停留時間和原本的提示框一樣；中間被答錯提示蓋掉就不清
+    showBannerNotice(message) {
+      this.els.mathToast.classList.add('hidden');
+      const line = this.els.mathQuizFeedback;
+      setWrappedText(line, message);
+      const written = line.textContent;
+      this.mathToastTimer = global.setTimeout(() => {
+        if (line.textContent === written) line.textContent = '';
+      }, 2600);
+    }
+
     renderMathRunSummary(game) {
       const topics = Object.values(game.mathRun.topics || {});
-      const topicRows = topics.map((topic) => `<li>${topic.label}：作答 ${topic.attempts} 次、第一次答對 ${topic.firstTryCorrect} 題</li>`).join('');
+      const topicRows = topics.map((topic) => `<li>${topic.label}：作答 ${topic.attempts} 次、<span class="nowrap">第一次答對 ${topic.firstTryCorrect} 題</span></li>`).join('');
       const mistakes = game.mathRun.mistakes || [];
-      const mistakeRows = mistakes.map((item) => `<li><strong>${item.prompt}</strong><br>正確答案：${item.answer}<br>${item.explanation}</li>`).join('');
+      const mistakeRows = mistakes.map((item) => `<li><strong data-wrap>${item.prompt}</strong><br>正確答案：<span data-wrap>${item.answer}</span><br><span data-wrap>${item.explanation}</span></li>`).join('');
       return `<section class="math-run-summary"><h3>本局數學紀錄</h3>
         <div>題數：${game.mathRun.questions}；第一次答對：${game.mathRun.firstTryCorrect}</div>
         <div>最高連擊：${Number(game.mathRun.highestCombo) || 0}</div>
@@ -1213,6 +1452,7 @@
         <div>社區探索券：<strong>+1 次</strong>（目前共 ${game.save.freeExplores || 0} 次）</div>
       `;
       this.els.goStats.innerHTML += this.renderMathRunSummary(game);
+      this.wrapMarked(this.els.goStats);
       if (this.els.goExploreBtn) {
         this.els.goExploreBtn.textContent = `前往北社尾社區探索（免費 ${game.save.freeExplores || 0} 次）`;
       }
@@ -1229,7 +1469,13 @@
         <div>總擊殺數：<strong>${game.kills}</strong>；到達等級：<strong>LV ${game.player.level}</strong></div>
       `;
       this.els.stageClearStats.innerHTML += this.renderMathRunSummary(game);
+      this.wrapMarked(this.els.stageClearStats);
       this.els.stageClearOverlay.classList.remove('hidden');
+    }
+
+    // 用 innerHTML 組出來的內容，標了 data-wrap 的地方套用同一支斷行函式
+    wrapMarked(root) {
+      for (const node of root.querySelectorAll?.('[data-wrap]') || []) setWrappedText(node, node.textContent);
     }
 
     hideStageClear() {
@@ -1290,6 +1536,12 @@
           `;
         })
         .join('');
+
+      const volume = Math.round((game.save?.audioVolume ?? 1) * 100);
+      if (this.els.pauseVolume) this.els.pauseVolume.value = String(volume);
+      if (this.els.pauseVolumeValue) this.els.pauseVolumeValue.textContent = String(volume);
+      if (this.els.pauseShake) this.els.pauseShake.checked = game.isScreenShakeOn?.() ?? true;
+      if (this.els.pauseDamageNumbers) this.els.pauseDamageNumbers.checked = game.showDamageNumbers !== false;
 
       this.els.pauseOverlay.classList.remove('hidden');
     }

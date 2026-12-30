@@ -338,8 +338,9 @@
           rect(px, 14, 7, 2, 2, [30, 20, 24]);
           rect(px, 11, 9, 3, 2, stoneG[1]);
           rect(px, 10, 12, 5, 1, stoneG[0]);
-          rect(px, 6, 14, 12, 2, [200, 52, 52]);
-          rect(px, 11, 16, 3, 3, [240, 190, 70]);
+          // 單色石雕：高台座、刻框，和會動的石獅王分開
+          rect(px, 3, 19, 18, 3, stoneG[4]);
+          rect(px, 8, 23, 8, 2, stoneG[0]);
         }),
         // 香爐
         createOutlinedSprite(OW, OH, (px) => {
@@ -452,9 +453,9 @@
         temple: { fill: [30, 60, 96], fill2: [24, 48, 82], ring: [100, 160, 210], dot: [190, 230, 255] },
       },
       poison: {
-        meadow: { fill: [52, 104, 62], fill2: [40, 86, 52], ring: [150, 220, 120], dot: [200, 255, 170] },
-        ruins: { fill: [112, 92, 100], fill2: [96, 78, 88], ring: [214, 150, 110], dot: [255, 204, 140] },
-        temple: { fill: [76, 76, 138], fill2: [62, 62, 120], ring: [160, 160, 240], dot: [210, 210, 255] },
+        meadow: { fill: [52, 104, 62], fill2: [40, 86, 52], ring: [140, 230, 80], dot: [200, 255, 170] },
+        ruins: { fill: [112, 92, 100], fill2: [96, 78, 88], ring: [140, 230, 80], dot: [255, 204, 140] },
+        temple: { fill: [76, 76, 138], fill2: [62, 62, 120], ring: [140, 230, 80], dot: [210, 210, 255] },
       },
       thunder: {
         meadow: { fill: [100, 84, 30], fill2: [84, 70, 26], ring: [255, 224, 74], dot: [255, 246, 168] },
@@ -510,6 +511,21 @@
             const a = Math.atan2(y - 15.5, x - 15.5);
             if (Math.sin(a * 3 + r * 0.55 + frame * 1.6) > 0.78 && bayerAt(x, y) > 0.3) put(x, y, pal.dot);
           }
+        }
+        // 三關同一種「有毒」記號：三顆骷髏加冒泡，煙（香火煙、冷霧）在底下
+        // 地上用窄一號的骷髏，底下的煙才看得到；地面會被透視壓扁成六成高，圖要先拉長
+        const skull = ['..XXX..', '.XXXXX.', 'XXXXXXX', 'XooXooX', 'XooXooX', 'XooXooX', 'XXXoXXX', '.XXXXX.', '.XoXoX.', '.XoXoX.', '..XXX..'];
+        for (const [ox, oy] of [[13, 3], [6, 16], [19, 16]]) {
+          const on = (i, j) => !!skull[j]?.[i] && skull[j][i] !== '.';
+          for (let j = -1; j <= skull.length; j++) {
+            for (let i = -1; i <= skull[0].length; i++) {
+              if (on(i, j)) put(ox + i, oy + j, skull[j][i] === 'X' ? [232, 255, 208] : [20, 40, 22]);
+              else if (on(i - 1, j) || on(i + 1, j) || on(i, j - 1) || on(i, j + 1)) put(ox + i, oy + j, [20, 40, 22]);
+            }
+          }
+        }
+        for (const [bx, by] of [[7, 8], [22, 8], [14, 24]]) {
+          for (const [i, j] of [[1, 0], [2, 0], [0, 1], [3, 1], [0, 2], [3, 2], [1, 3], [2, 3]]) put(bx + i, by + j - s, [170, 255, 100]);
         }
       } else if (kind === 'thunder') {
         const pts = frame

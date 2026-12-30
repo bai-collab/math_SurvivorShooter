@@ -207,7 +207,7 @@ test('頭目護盾期間免傷並顯示護盾字樣；答對後破盾 12 秒再�
   assert.equal(game.mathCurrent.kind, 'boss');
 });
 
-test('頭目算式答錯沿用提示與重試，不扣血，兩次錯誤後會重開新題', () => {
+test('頭目算式答錯沿用提示與重試；第一次不扣血，第二次引爆扣血，之後重開新題', () => {
   const game = makeGame();
   game.spawnBoss();
   const hp = game.player.hp;
@@ -220,11 +220,15 @@ test('頭目算式答錯沿用提示與重試，不扣血，兩次錯誤後會�
 
   const secondWrong = question.choices.findIndex((_, index) => index !== question.answerIndex && index !== wrong);
   game.answerMathChoice(secondWrong);
+  game.updateMathBlast(1); // 第二次答錯先爆炸，再出解說
   assert.equal(game.mathMode, 'feedback');
+  // 2026-12-23：解說不再 3 秒自動關，要按「繼續」
   game.updateMathOverlayTimer(3);
+  assert.equal(game.mathMode, 'feedback');
+  assert.equal(game.continueAfterExplanation(), true);
   assert.equal(game.mathMode, 'paused-question');
   assert.equal(game.mathCurrent.kind, 'boss');
-  assert.equal(game.player.hp, hp);
+  assert.equal(game.player.hp, hp - 20);
   assert.equal(game.uiEvents.explanations, 1);
 });
 
@@ -350,6 +354,7 @@ test('F12-2 暫停作答與看解說期間，遊戲時間、頭目排程、波�
       const first = wrong(-1);
       game.answerMathChoice(first);
       game.answerMathChoice(wrong(first));
+      game.updateMathBlast(1); // 第二次答錯先爆炸，再出解說
     }
     assert.equal(game.mathMode, mode);
     game.renderer.renderFrame = () => {};
@@ -376,12 +381,25 @@ function loadUiForHud() {
   return ui;
 }
 
-test('F12-3 連擊歸零但保有加成時，HUD 明示是「本局加成」，不像失效', () => {
+// 2026-12-23 介面優化：連擊和加成都是 0 才整條收起來；連擊歸零但加成還在時只顯示加成
+test('F12-3 連擊與加成都是 0 時不顯示連擊條；加成還在時只顯示加成', () => {
   const ui = loadUiForHud();
-  const game = { player: { hp: 10, maxHp: 10, xp: 0, nextXp: 10, level: 1 }, elapsed: 0, kills: 0, runGold: 0, stateName: 'playing', mathCombo: 0, comboDamageBonus: 0.3, weapons: [], mathBuffTimer: 0 };
+  const state = {};
+  ui.els.mathComboHud.classList.toggle = (name, force) => { state[name] = force; };
+  const game = { player: { hp: 10, maxHp: 10, xp: 0, nextXp: 10, level: 1 }, elapsed: 0, kills: 0, runGold: 0, stateName: 'playing', mathCombo: 0, comboDamageBonus: 0, weapons: [], mathBuffTimer: 0 };
   ui.updateHud(game);
-  assert.match(ui.els.mathComboBonus.textContent, /本局加成 \+30%/);
-  assert.equal(ui.els.mathComboCount.textContent, '0');
+  assert.equal(state.hidden, true);
+  ui.updateHud({ ...game, comboDamageBonus: 0.3 });
+  assert.equal(state.hidden, false);
+  assert.equal(state['bonus-only'], true);
+  assert.equal(ui.els.mathComboBonus.textContent, '攻擊加成 +30%');
+  assert.doesNotMatch(ui.els.mathComboHud.title, /連續/);
+  ui.updateHud({ ...game, mathCombo: 12, comboDamageBonus: 0.3 });
+  assert.equal(state.hidden, false);
+  assert.equal(state['bonus-only'], false);
+  assert.equal(ui.els.mathComboCount.textContent, '12');
+  assert.equal(ui.els.mathComboBonus.textContent, '攻擊加成 +30%');
+  assert.match(ui.els.mathComboHud.title, /本局攻擊加成 \+30%/);
 });
 
 test('F12-4 連擊同時升階與掉金幣袋時只顯示一則合併提示', () => {
@@ -395,4 +413,122 @@ test('F12-4 連擊同時升階與掉金幣袋時只顯示一則合併提示', ()
     assert.equal(comboToasts[0].includes('攻擊加成'), expectBonus, `連擊 ${combo} 加成提示`);
     assert.equal(comboToasts[0].includes('金幣袋'), expectBag, `連擊 ${combo} 金幣袋提示`);
   }
+});
+
+// ── 2026-12-23 介面優化 A3：解說要按「繼續」──
+function failQuestion(game) {
+  const q = game.mathCurrent.question;
+  const wrong = q.choices.map((_, i) => i).filter((i) => i !== q.answerIndex);
+  game.answerMathChoice(wrong[0]);
+  game.answerMathChoice(wrong[1]);
+  game.updateMathBlast(1); // 第二次答錯先爆炸，再出解說
+}
+
+function withSounds(game) {
+  const sounds = [];
+  game.audio = { playCorrect: () => sounds.push('correct'), playWrong: () => sounds.push('wrong'), playLevelUp: () => sounds.push('levelup') };
+  return sounds;
+}
+
+test('A3-2 不論有沒有開暫停，解說期間遊戲停住，按繼續才回去', () => {
+  for (const [band, pauseOnAnswer] of [['low', true], ['middle', false], ['high', false]]) {
+    const game = makeGame({ band, pauseOnAnswer });
+    game.elapsed = 50;
+    game.startMathQuiz();
+    failQuestion(game);
+    assert.equal(game.mathMode, 'feedback', band);
+    assert.equal(game.getMathInputState(), 'math-feedback', band);
+    game.renderer = { renderFrame() {} };
+    game.gamepad = { update() {} };
+    game.updateTerrains = game.updatePlayerStatuses = () => { throw new Error('世界不應更新'); };
+    for (let i = 0; i < 300; i++) game.update(1 / 30);
+    assert.equal(game.mathMode, 'feedback', `${band} 10 秒後仍停在解說`);
+    assert.equal(game.elapsed, 50, `${band} elapsed 不前進`);
+    assert.equal(game.continueAfterExplanation(), true);
+    assert.equal(game.mathMode, 'none');
+    assert.equal(game.mathCurrent, null);
+    assert.ok(game.nextQuizAt > 50);
+  }
+});
+
+test('A3-2 解說剛出現的 0.6 秒內不接受繼續；頭目題繼續後重新出題', () => {
+  const game = makeGame();
+  game.bossEncounterActive = true;
+  game.bossEnemy = { hp: 100, maxHp: 100, shielded: true, shieldTimer: 0 };
+  game.startMathQuiz('boss');
+  failQuestion(game);
+  assert.equal(game.continueAfterExplanation(), false);
+  for (let i = 0; i < 11; i++) game.updateMathOverlayTimer(0.05);
+  assert.equal(game.continueAfterExplanation(), false, '0.55 秒還不能按');
+  game.updateMathOverlayTimer(0.05);
+  assert.equal(game.continueAfterExplanation(), true);
+  assert.equal(game.mathMode, 'paused-question');
+  assert.equal(game.mathCurrent.kind, 'boss');
+  assert.equal(game.continueAfterExplanation(), false, '已經離開解說就沒有作用');
+});
+
+test('A3-2 Enter 與空白鍵可以繼續；長按重複事件不算，也不讓焦點按鈕跟著被按', () => {
+  const oldAddEventListener = gameSandbox.addEventListener;
+  const listeners = {};
+  gameSandbox.addEventListener = (name, callback) => { listeners[name] = callback; };
+  try {
+    for (const key of ['Enter', ' ']) {
+      const game = makeGame();
+      game.keys = {};
+      SurvivorGame.prototype._bindInputs.call(game);
+      game.startMathQuiz();
+      failQuestion(game);
+      let prevented = 0;
+      const press = (repeat) => listeners.keydown({ key, repeat, preventDefault() { prevented++; } });
+      press(false);
+      assert.equal(game.mathMode, 'feedback', '0.6 秒內不接受');
+      game.updateMathOverlayTimer(0.6);
+      press(true);
+      assert.equal(game.mathMode, 'feedback', '長按重複不算');
+      press(false);
+      assert.equal(game.mathMode, 'none');
+      assert.equal(prevented, 3);
+    }
+  } finally {
+    gameSandbox.addEventListener = oldAddEventListener;
+  }
+});
+
+test('A3-3 答對、答錯、時間到各播對的音效，頭目題答對也用答對音效', () => {
+  const right = makeGame();
+  let sounds = withSounds(right);
+  right.answerMathChoice(right.startMathQuiz().answerIndex);
+  assert.deepEqual(sounds, ['correct']);
+
+  const boss = makeGame();
+  boss.bossEncounterActive = true;
+  boss.bossEnemy = { hp: 100, maxHp: 100, shielded: true, shieldTimer: 0 };
+  sounds = withSounds(boss);
+  boss.answerMathChoice(boss.startMathQuiz('boss').answerIndex);
+  assert.deepEqual(sounds, ['correct']);
+
+  const wrong = makeGame();
+  sounds = withSounds(wrong);
+  wrong.startMathQuiz();
+  failQuestion(wrong);
+  assert.deepEqual(sounds, ['wrong', 'wrong']);
+
+  const late = makeGame();
+  sounds = withSounds(late);
+  late.startMathQuiz();
+  late.updateMathOverlayTimer(999);
+  assert.equal(late.mathMode, 'feedback');
+  assert.deepEqual(sounds, ['wrong']);
+});
+
+test('A3 補修 3 豐收進行中不會同時出題或出現頭目警告', () => {
+  const game = makeGame();
+  game.startHarvestTask();
+  game.nextQuizAt = 0;
+  game.updateMathEvents(0.05);
+  assert.equal(game.mathMode, 'none');
+  assert.equal(game.uiEvents.questions.length, 0);
+  game.elapsed = 400;
+  game.updateBossSchedule(0.05);
+  assert.equal(game.bossWarningActive, false);
 });

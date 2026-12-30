@@ -2,6 +2,18 @@
   'use strict';
 
   const PGS = (global.PGS = global.PGS || {});
+  PGS.POISON_SKULL = [
+    '..XXXXX..',
+    '.XXXXXXX.',
+    'XXXXXXXXX',
+    'XooXXXooX',
+    'XooXXXooX',
+    'XXXXXXXXX',
+    'XXXXoXXXX',
+    '.XXXXXXX.',
+    '..XoXoX..',
+    '..XXXXX..',
+  ];
 
   // 移植自 pixel-plays 的核心色彩系統：暗部偏冷紫、亮部偏暖黃
   const COOL = [46, 38, 84];
@@ -450,6 +462,36 @@
       px(4, 3, [224, 255, 170], 2, 2);
     });
 
+    // 毒霧爆開：圓滾滾的霧團＋飛出去的毒滴，中間挖掉幾塊才不像一片色塊。第 2 張比較散。
+    const venomMistCanvas = (spread) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 32;
+      canvas.height = 32;
+      const ctx = canvas.getContext('2d');
+      const blobs = spread
+        ? [[16, 6, 4.6], [25, 10, 4.2], [27, 20, 4.4], [19, 26, 4.8], [8, 24, 4.4], [5, 14, 4.2], [10, 7, 3.6]]
+        : [[16, 16, 8.4], [16, 9, 5.2], [23, 14, 5], [21, 22, 5.4], [11, 22, 5], [9, 13, 5.2]];
+      const holes = spread ? [[16, 16, 8.5], [27, 14, 1.6], [13, 26, 1.5]] : [[14, 13, 2.2], [20, 18, 1.8], [13, 20, 1.3]];
+      const drops = spread
+        ? [[16, 0], [30, 5], [31, 27], [3, 30], [0, 8], [23, 31]]
+        : [[16, 2], [28, 7], [29, 25], [15, 30], [2, 23], [3, 6]];
+      const inside = (list, x, y, pad) => list.some(([cx, cy, r]) => (x - cx) ** 2 + (y - cy) ** 2 <= (r + pad) ** 2);
+      const solid = (x, y) => (inside(blobs, x, y, 0) && !inside(holes, x, y, 0))
+        || drops.some(([dx, dy]) => x >= dx && x <= dx + 1 && y >= dy && y <= dy + 1);
+      for (let y = 0; y < 32; y++) {
+        for (let x = 0; x < 32; x++) {
+          if (!solid(x, y)) continue;
+          const edge = !solid(x - 1, y) || !solid(x + 1, y) || !solid(x, y - 1) || !solid(x, y + 1);
+          // 左上亮、右下暗，中間一層主色
+          const light = inside(blobs, x + 2, y + 2, -3.4);
+          const shade = !solid(x + 2, y + 2);
+          ctx.fillStyle = edge ? '#24521f' : light ? '#d6ff8a' : shade ? '#4fbc3c' : '#82eb58';
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      return canvas;
+    };
+
     const vortexCanvas = createOutlinedSprite(14, 14, (px) => {
       px(3, 3, [120, 62, 188], 8, 8);
       px(5, 5, [28, 16, 52], 4, 4);
@@ -669,6 +711,7 @@
       tank: makeCanvasTexture(tankCanvas),
       elite: makeCanvasTexture(eliteCanvas),
       boss_meadow: makeCanvasTexture(bossMeadowCanvas),
+      venom_mist: [makeCanvasTexture(venomMistCanvas(false)), makeCanvasTexture(venomMistCanvas(true))],
       boss_ruins: makeCanvasTexture(bossRuinsCanvas),
       boss_temple: makeCanvasTexture(bossTempleCanvas),
       dagger: makeCanvasTexture(daggerCanvas),

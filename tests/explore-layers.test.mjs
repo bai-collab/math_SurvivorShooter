@@ -168,10 +168,10 @@ test('校內 7 個據點都有校園座標，其他 11 個據點留在社區層'
     assert.ok(Number.isFinite(loc.campus.x) && Number.isFinite(loc.campus.y), `${loc.id} needs campus coordinates`);
   }
   for (const loc of communityLocs) assert.equal(loc.zone, undefined, `${loc.id} must stay on the community layer`);
-  // 規則不變：據點的獎勵與小遊戲沒被動到，社區座標也還在
+  // 規則不變：據點的獎勵與小遊戲沒被動到
   const gate = LOCATIONS.find((loc) => loc.id === 'beiyuan_gate');
   assert.equal(gate.minigame, 'crossing');
-  assert.deepEqual([gate.x, gate.y], [151, 167]);
+  assert.deepEqual([gate.x, gate.y], [PORTALS.campus.x, PORTALS.campus.y], '社區圖的校門和入口在同一個位置');
   assert.equal(LOCATIONS.length, 18);
 });
 
@@ -312,7 +312,7 @@ test('進出校園：位置、視野、清單與資訊卡都跟著換層', () =>
 
   ex.leaveCampus();
   assert.equal(ex.layer, 'community');
-  assert.deepEqual([ex.player.x, ex.player.y], [PORTALS.campus.x, PORTALS.campus.y], 'back at the entrance');
+  assert.deepEqual([ex.player.x, ex.player.y], [PORTALS.campus.x, PORTALS.campus.y + 8], 'back at the entrance');
   assert.equal(ex.roadLabelRects, ex.communityRoadLabelRects, 'road-name plates are restored on the community layer');
   assert.equal(ex.els.layerBtn.classList.contains('hidden'), true);
   assert.equal(quickLabels(ex).length, 12);
@@ -367,7 +367,7 @@ test('滑鼠／觸控：點社區的北園國小入口或高亮範圍進校園�
   // 先把主角移走，再點高亮範圍內的空地：應該走向校園入口並進入
   ex.player.x = 140;
   ex.player.y = 190;
-  click(130, 130);
+  click(CAMPUS_ZONE.x + CAMPUS_ZONE.w - 6, CAMPUS_ZONE.y + 10); // 東北角，離隔壁文具店很近也要算校園
   assert.equal(ex.moveTarget.portal, 'campus');
   for (let i = 0; i < 60 && ex.layer === 'community'; i++) ex.updatePlayer(0.05);
   assert.equal(ex.layer, 'campus');
@@ -487,7 +487,7 @@ test('F12-5 校園層：用方向鍵自校門缺口往南走，跨出校園南�
   for (let i = 0; i < 60 && ex.layer === 'campus'; i++) ex.updatePlayer(0.05);
   ex.keys.ArrowDown = false;
   assert.equal(ex.layer, 'community', '走出校門缺口應回到社區');
-  assert.deepEqual([ex.player.x, ex.player.y], [PORTALS.campus.x, PORTALS.campus.y]);
+  assert.deepEqual([ex.player.x, ex.player.y], [PORTALS.campus.x, PORTALS.campus.y + 8]);
 });
 
 test('F12-5 校園層：點擊目的地與鍵盤移動都限制在校園範圍內，不會走到圍牆外', () => {
@@ -552,8 +552,8 @@ test('F13-2 校園層：斜向移動時 X 被擋、Y 通過，不會越過南界
   const b = CAMPUS.bounds;
   // 單步位移放大（dt=0.3，遊戲迴圈本身把 dt 限在 0.05 以內，要放大才碰得到）：
   // 候選 x 落在缺口內但被校門柱擋住、y 卻穿過南牆，修正前會停在校園層界外
-  Object.assign(ex.player, { x: 200, y: 306 });
-  ex.keys = { ArrowDown: true, ArrowRight: true };
+  Object.assign(ex.player, { x: CAMPUS.gateGap.maxX + 22, y: 306 });
+  ex.keys = { ArrowDown: true, ArrowLeft: true };
   ex.updatePlayer(0.3);
   ex.keys = {};
   assert.equal(ex.layer, 'campus', 'x 沒有真的進缺口，不該換層');
@@ -607,5 +607,96 @@ test('F13-3 校園層：隨機方向鍵與點擊數百步後，不是在校園�
           `校園層玩家不得在範圍外，實際 (${p.x}, ${p.y})`);
       }
     }
+  }
+});
+
+// ===== 校園配置照 Google 地圖衛星圖（2026-12-23）=====
+
+test('校園配置：一畝田在東側、益昌樓與體育館旁，不在大門口；操場在最北邊', () => {
+  const at = (id) => LOCATIONS.find((loc) => loc.id === id).campus;
+  const B = Explorer.CAMPUS_BUILDINGS;
+  const field = at('one_mu_field');
+  const gate = at('beiyuan_gate');
+  assert.ok(Math.hypot(field.x - gate.x, field.y - gate.y) > 200, '一畝田離大門很遠');
+  assert.ok(field.x > B.yichang.maxX, '在益昌樓東邊');
+  assert.ok(field.y > B.gym.maxY, '在體育館南邊');
+  assert.ok(field.y < B.carShed.minY, '在停車場北邊');
+  const yard = at('rice_drying_yard');
+  assert.ok(Math.hypot(field.x - yard.x, field.y - yard.y) < 60, '稻穀埕在一畝田旁');
+  for (const b of Object.values(B)) if (b !== B.gym) assert.ok(b.minY > Explorer.CAMPUS_TRACK.cy + Explorer.CAMPUS_TRACK.ry, '操場在校舍北邊');
+  assert.ok(gate.x < 240 && gate.y > B.mainEast.maxY, '大門在南側偏西');
+  assert.ok(at('beiyuan_slide').x > gate.x && at('beiyuan_slide').y > B.mainEast.maxY, '進大門右手邊是溜滑梯');
+  const stairs = at('rainbow_stairs');
+  assert.ok(stairs.x > B.mainEast.maxX - 5 && stairs.y > B.mainEast.maxY, '彩虹階梯在南棟東端外側');
+});
+
+test('社區圖：學校入口在北社尾路北側，落在校園範圍裡', () => {
+  // 入口正下方那段北社尾路的 y（由路線資料內插）
+  const { x, y } = PORTALS.campus;
+  const roadY = [];
+  for (const road of PGS.BeisheweiMapData.roads) {
+    for (let i = 0; i + 1 < road.p.length; i++) {
+      const [a, b] = [road.p[i], road.p[i + 1]];
+      if (a[0] === b[0] || x < Math.min(a[0], b[0]) || x > Math.max(a[0], b[0])) continue;
+      roadY.push(a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0]));
+    }
+  }
+  const below = Math.min(...roadY.filter((v) => v > CAMPUS_ZONE.y + 20));
+  assert.ok(y < below && below - y < 12, `入口 y=${y} 應緊鄰道路 y=${below.toFixed(1)} 的北側`);
+});
+
+test('校園走路：從任何據點點另一個據點，都會繞過校舍走到', () => {
+  const { ex } = makeExplorer();
+  ex.open();
+  ex.enterCampus();
+  const points = [...campusLocs.map((loc) => ({ name: loc.name, ...loc.campus })), { name: '入口', ...CAMPUS.start }];
+  for (const dt of [1 / 60, 0.05]) {
+    for (const a of points) {
+      for (const b of points) {
+        if (a === b) continue;
+        Object.assign(ex.player, { x: a.x, y: a.y });
+        ex.moveTarget = { x: b.x, y: b.y };
+        for (let i = 0; i < 600 && ex.moveTarget; i++) ex.updatePlayer(dt);
+        assert.ok(Math.hypot(ex.player.x - b.x, ex.player.y - b.y) <= 3, `${a.name} 走不到 ${b.name}`);
+      }
+    }
+  }
+  // 點在校舍裡面：走到旁邊停下，不會卡住不動也不會無限走
+  Object.assign(ex.player, { x: CAMPUS.start.x, y: CAMPUS.start.y });
+  ex.moveTarget = { x: 200, y: 227 };
+  for (let i = 0; i < 600 && ex.moveTarget; i++) ex.updatePlayer(0.05);
+  assert.equal(ex.moveTarget, null);
+  assert.ok(ex.player.y < CAMPUS.start.y - 30);
+});
+
+test('社區走路：從任何據點點另一個據點，都會繞過房子走到（鎮北宮、自行車道以前走不到）', () => {
+  const { ex } = makeExplorer();
+  ex.open();
+  const points = ex.getInteractables('community');
+  const walk = (to) => {
+    ex.moveTarget = { x: to.x, y: to.y };
+    for (let i = 0; i < 800 && ex.moveTarget; i++) {
+      ex.updatePlayer(0.05);
+      assert.equal(ex.hitsObstacle(ex.player.x, ex.player.y), false, '走進房子裡了');
+    }
+    ex.updateNearbyLocation(true);
+    assert.equal(ex.nearbyLoc && ex.nearbyLoc.name, to.name);
+  };
+  const gate = points.find((p) => p.portal);
+  for (const a of points) {
+    for (const b of points) {
+      if (a === b) continue;
+      Object.assign(ex.player, { x: gate.x, y: gate.y + 8 });
+      if (a !== gate) walk(a);
+      walk(b);
+    }
+  }
+});
+
+test('插秧題用「排」說明，不寫行列', () => {
+  for (let seed = 0; seed < 50; seed++) {
+    const q = quest.generateArrayQuestion('middle', seed);
+    assert.equal(q.answer, `${q.rows} 排，每排 ${q.columns} 株`);
+    assert.doesNotMatch([q.prompt, q.hint, q.explanation, ...q.choices].join(''), /[行列]/);
   }
 });

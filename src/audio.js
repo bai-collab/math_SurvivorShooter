@@ -8,6 +8,23 @@
       this.ctx = null;
       this.muted = false;
       this.lastShotAt = 0;
+      this.volume = 1;
+      this.master = null;
+    }
+
+    setVolume(value) {
+      this.volume = Math.max(0, Math.min(1, value));
+      if (this.master) this.master.gain.value = this.volume;
+    }
+
+    // 所有聲音都接到這個總音量節點
+    output() {
+      if (!this.master) {
+        this.master = this.ctx.createGain();
+        this.master.gain.value = this.volume;
+        this.master.connect(this.ctx.destination);
+      }
+      return this.master;
     }
 
     unlock() {
@@ -25,9 +42,9 @@
       return this.muted;
     }
 
-    tone(type, freqStart, freqEnd, duration, gainVal = 0.08) {
+    tone(type, freqStart, freqEnd, duration, gainVal = 0.08, delay = 0) {
       if (this.muted || !this.ctx) return;
-      const now = this.ctx.currentTime;
+      const now = this.ctx.currentTime + delay;
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
       osc.type = type;
@@ -36,7 +53,7 @@
       gain.gain.setValueAtTime(gainVal, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.output());
       osc.start(now);
       osc.stop(now + duration);
     }
@@ -79,6 +96,17 @@
 
     playLevelUp() {
       this.tone('square', 440, 880, 0.18, 0.07);
+    }
+
+    // 答對：兩個往上的清亮音
+    playCorrect() {
+      this.tone('triangle', 660, 660, 0.09, 0.09);
+      this.tone('triangle', 990, 990, 0.16, 0.09, 0.09);
+    }
+
+    // 答錯：一個柔和、往下滑的低音，不做成懲罰感
+    playWrong() {
+      this.tone('sine', 330, 247, 0.22, 0.06);
     }
   }
 

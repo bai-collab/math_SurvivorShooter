@@ -194,8 +194,9 @@ test('新據點使用建築碰撞規則可通行，且從探索起點可走到�
   const queue = new Int32Array(width * height);
   let head = 0;
   let tail = 0;
-  const start = 167 * width + 151;
-  assert.equal(quest.isBlocked(151, 167, colliders), false, 'explore spawn must be walkable');
+  const spawn = { x: 148, y: 143 }; // 社區圖的北園國小入口
+  const start = spawn.y * width + spawn.x;
+  assert.equal(quest.isBlocked(spawn.x, spawn.y, colliders), false, 'explore spawn must be walkable');
   visited[start] = 1;
   queue[tail++] = start;
   while (head < tail) {

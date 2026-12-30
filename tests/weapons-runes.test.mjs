@@ -111,6 +111,31 @@ test('除錯入口可解鎖全部內容；六把新槍可當起始武器或出�
   }
 });
 
+test('升級的能力選項隨機抽：高能彈藥、補給箱、戰靴都會出現，機會差不多，選了高能彈藥有效', () => {
+  const { sandbox, game } = createRuntime();
+  sandbox.Math.random = Math.random;
+  startUnlockedRun(game, 'pistol');
+  const names = ['戰術補給箱', '輕量化戰靴', '高能彈藥改造'];
+  const seen = Object.fromEntries(names.map((n) => [n, 0]));
+  for (let i = 0; i < 3000; i++) {
+    game.openLevelUp();
+    const titles = Array.from(game.ui.choices, (c) => c.title);
+    assert.equal(titles.length, 3);
+    assert.equal(new Set(titles).size, 3, '三個選項不能重複');
+    for (const n of names) if (titles.includes(n)) seen[n]++;
+  }
+  for (const n of names) assert.ok(seen[n] > 850 && seen[n] < 1150, `${n} 出現 ${seen[n]} 次`);
+
+  game.weapons = [];
+  game.save.unlockedWeapons = [];
+  game.openLevelUp();
+  assert.deepEqual(Array.from(game.ui.choices, (c) => c.title).sort(), [...names].sort(), '沒有武器選項時三種能力各出現一次');
+  const { globalDamageMult: damage, globalRateMult: rate } = game.player;
+  game.ui.choices.find((c) => c.title === '高能彈藥改造').apply();
+  assert.ok(Math.abs(game.player.globalDamageMult / damage - 1.15) < 1e-9);
+  assert.ok(Math.abs(game.player.globalRateMult / rate - 1.08) < 1e-9);
+});
+
 test('新符文可鑲嵌；五種共鳴都能依照符文組合判定', () => {
   const { game, PGS } = createRuntime();
   game.startRun('pistol');

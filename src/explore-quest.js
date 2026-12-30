@@ -72,17 +72,18 @@
     const rows = int(rng, limits[0], limits[1]);
     const columns = int(rng, limits[0], limits[1]);
     const count = rows * columns;
-    const answer = `${rows} 行 × ${columns} 列`;
+    // 圖上橫的是一排。不寫「行、列」：課本是直行橫列，寫反學生會選錯
+    const answer = `${rows} 排，每排 ${columns} 株`;
     const pairs = [];
     for (let r = 2; r <= rows + 3; r++) {
       for (let c = 2; c <= columns + 3; c++) {
-        if (r * c !== count) pairs.push(`${r} 行 × ${c} 列`);
+        if (r * c !== count) pairs.push(`${r} 排，每排 ${c} 株`);
       }
     }
     const distractors = shuffle(rng, [...new Set(pairs)]).slice(0, 3);
-    return makeQuestion('array', band, `一畝田有 ${count} 株秧苗，選一種能排成整齊長方形的行數和列數。`, answer, distractors,
-      `${rows} 行、每行 ${columns} 株：${rows} × ${columns} = ${count} 株。行列互換也能排成相同大小的長方形。`,
-      '把行數乘上每行的株數，檢查總數是否剛好相同。', { count, rows, columns }, rng);
+    return makeQuestion('array', band, `一畝田有 ${count} 株秧苗，要排成長方形，怎麼排剛好用完？`, answer, distractors,
+      `每排 ${columns} 株，有 ${rows} 排：${columns} × ${rows} = ${count} 株。`,
+      '把每排的株數乘上排數，看看是不是剛好等於總數。', { count, rows, columns }, rng);
   }
 
   // 去掉重複、非正整數、超過上限與等於正解的數字，保留前面幾個。
